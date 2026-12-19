@@ -1,0 +1,14 @@
+@import '../shared/css/badge-stati-mezzo.css';
+
+.highlight{
+    background: rgb(207, 204, 204);
+  }
+  
+.not-highlight{
+    background: white;
+  }
+
+.evidence{
+    background: rgb(243, 239, 4)
+  }
+   
