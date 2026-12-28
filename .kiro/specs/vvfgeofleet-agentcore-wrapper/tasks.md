@@ -72,10 +72,10 @@ This implementation plan outlines the tasks required to build the VVFGeoFleet Ag
 - [x] 3.1 Create TypeScript/Node.js Lambda function skeleton with AWS SDK v3 and axios dependencies
   _Requirements: 1_
 
-- [-] 3.2 Implement input validation module (coordinates, timestamps, vehicle codes)
+- [ ] 3.2 Implement input validation module (coordinates, timestamps, vehicle codes)
   _Requirements: 6.3, 14, NFR-14_
 
-- [-] 3.3 Implement rate limiting logic with DynamoDB (requests/min, API calls/day, position updates/min)
+- [ ] 3.3 Implement rate limiting logic with DynamoDB (requests/min, API calls/day, position updates/min)
   _Requirements: 10.1, 10.2, 10.3, 10.6, 10.8, NFR-03.1, NFR-03.2, NFR-03.3_
 
 - [ ] 3.4 Implement idempotency key generation and cache lookup

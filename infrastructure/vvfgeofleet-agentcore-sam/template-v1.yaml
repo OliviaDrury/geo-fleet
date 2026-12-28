@@ -39,13 +39,57 @@ Parameters:
 
 Resources:
   # ========================================
-  # DynamoDB - Sessions Only
+  # DynamoDB - Sessions, Rate Limits, Audit
   # ========================================
   
   SessionsTable:
     Type: AWS::DynamoDB::Table
     Properties:
       TableName: !Sub ${Environment}-AgentSessions
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+        - AttributeName: SK
+          AttributeType: S
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+        - AttributeName: SK
+          KeyType: RANGE
+      TimeToLiveSpecification:
+        AttributeName: ttl
+        Enabled: true
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+
+  RateLimitsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub ${Environment}-RateLimits
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+        - AttributeName: SK
+          AttributeType: S
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+        - AttributeName: SK
+          KeyType: RANGE
+      TimeToLiveSpecification:
+        AttributeName: ttl
+        Enabled: true
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+
+  AuditLogTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub ${Environment}-AuditLog
       BillingMode: PAY_PER_REQUEST
       AttributeDefinitions:
         - AttributeName: PK
@@ -97,7 +141,13 @@ Resources:
       Environment:
         Variables:
           LEGACY_API_BASE_URL: !Ref LegacyAPIEndpoint
+          SESSIONS_TABLE: !Ref SessionsTable
+          AUDIT_LOG_TABLE: !Ref AuditLogTable
       Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref SessionsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref AuditLogTable
         - Version: '2012-10-17'
           Statement:
             - Effect: Allow
@@ -121,10 +171,16 @@ Resources:
           AGENT_ALIAS_ID: !Ref AgentAliasId
           BEDROCK_REGION: !Ref BedrockRegion
           SESSIONS_TABLE: !Ref SessionsTable
+          RATE_LIMITS_TABLE: !Ref RateLimitsTable
+          AUDIT_LOG_TABLE: !Ref AuditLogTable
           REGION: !Ref AWS::Region
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !Ref SessionsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref RateLimitsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref AuditLogTable
         - Version: '2012-10-17'
           Statement:
             - Effect: Allow
@@ -223,6 +279,18 @@ Outputs:
     Description: DynamoDB Sessions Table
     Value: !Ref SessionsTable
   
+  RateLimitsTableName:
+    Description: DynamoDB Rate Limits Table
+    Value: !Ref RateLimitsTable
+  
+  AuditLogTableName:
+    Description: DynamoDB Audit Log Table
+    Value: !Ref AuditLogTable
+  
   AuthorizerFunctionArn:
     Description: Authorizer Lambda ARN
     Value: !GetAtt AuthorizerFunction.Arn
+  
+  ActionGroupFunctionArn:
+    Description: Action Group Lambda ARN (for Bedrock)
+    Value: !GetAtt ActionGroupFunction.Arn
