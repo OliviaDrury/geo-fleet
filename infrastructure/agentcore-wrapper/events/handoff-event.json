@@ -1,0 +1,23 @@
+{
+  "Records": [
+    {
+      "messageId": "059f36b4-87a3-44ab-83d2-661975830a7d",
+      "receiptHandle": "AQEBwJnKyrHigUMZj6rYigCgxlaS3SLy0a...",
+      "body": "{\"handoff_id\":\"handoff-123e4567-e89b-12d3-a456-426614174000\",\"user_id\":\"user123\",\"original_request\":\"Get me the purple flying elephant\",\"interpreted_query\":null,\"clarification_attempts\":[{\"agent_question\":\"Did you mean a vehicle code?\",\"user_response\":\"No\"},{\"agent_question\":\"Are you looking for a specific vehicle class?\",\"user_response\":\"Purple\"}],\"escalation_reason\":\"unsupported_request\",\"escalation_time\":\"2024-12-26T10:30:00Z\",\"session_id\":\"session-abc\",\"request_id\":\"req-xyz\"}",
+      "attributes": {
+        "ApproximateReceiveCount": "1",
+        "SentTimestamp": "1702123456789",
+        "SenderId": "AIDAIENQZJOLO23YVJ4VO",
+        "ApproximateFirstReceiveTimestamp": "1702123456789",
+        "SequenceNumber": "18849496460467696128",
+        "MessageGroupId": "handoff-group",
+        "MessageDeduplicationId": "handoff-123e4567-e89b-12d3-a456-426614174000"
+      },
+      "messageAttributes": {},
+      "md5OfBody": "e4e68fb7bd0e697a0ae8f1bb342846b3",
+      "eventSource": "aws:sqs",
+      "eventSourceARN": "arn:aws:sqs:ca-central-1:887826233682:AgentHandoffQueue-dev.fifo",
+      "awsRegion": "ca-central-1"
+    }
+  ]
+}

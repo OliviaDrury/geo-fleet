@@ -1,0 +1,1507 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  VVFGeoFleet AgentCore Wrapper Infrastructure
+  
+  Natural language interface to VVFGeoFleet vehicle tracking API using AWS Bedrock AgentCore.
+  Optimized for cost with minimal resource allocation.
+
+Parameters:
+  Environment:
+    Type: String
+    Default: dev
+    AllowedValues:
+      - dev
+      - staging
+      - production
+    Description: Deployment environment
+  
+  AWSAccountId:
+    Type: String
+    Default: '887826233682'
+    Description: AWS Account ID
+  
+  LegacyApiBaseUrl:
+    Type: String
+    Description: Base URL for the VVFGeoFleet Legacy API
+    Default: 'https://api.vvfgeofleet.example.com'
+  
+  CognitoUserPoolArn:
+    Type: String
+    Description: ARN of the Cognito User Pool for authentication (leave empty to create new)
+    Default: ''
+  
+  BedrockModelId:
+    Type: String
+    Default: 'anthropic.claude-3-5-sonnet-20241022-v2:0'
+    Description: Bedrock model ID for AgentCore
+  
+  BedrockRegion:
+    Type: String
+    Default: 'us-west-2'
+    Description: AWS region for Bedrock API calls (note - data stored in ca-central-1)
+  
+  DataRegion:
+    Type: String
+    Default: 'ca-central-1'
+    Description: AWS region for data storage (compliance requirement)
+  
+  BedrockAgentId:
+    Type: String
+    Description: AWS Bedrock Agent ID (created in task 6.1)
+    Default: ''
+  
+  BedrockAgentAliasId:
+    Type: String
+    Description: AWS Bedrock Agent Alias ID (created in task 6.1)
+    Default: ''
+
+Conditions:
+  IsProduction: !Equals [!Ref Environment, production]
+  IsDevelopment: !Equals [!Ref Environment, dev]
+  CreateCognitoPool: !Equals [!Ref CognitoUserPoolArn, '']
+
+Globals:
+  Function:
+    Runtime: nodejs20.x
+    MemorySize: 256
+    Timeout: 30
+    Architectures:
+      - arm64
+    Environment:
+      Variables:
+        ENVIRONMENT: !Ref Environment
+        AWS_ACCOUNT_ID: !Ref AWSAccountId
+        LEGACY_API_BASE_URL: !Ref LegacyApiBaseUrl
+        REGION: !Ref DataRegion
+        LOG_LEVEL: !If [IsProduction, 'INFO', 'DEBUG']
+    Tracing: Active
+    Tags:
+      Project: VVFGeoFleet
+      Component: AgentCoreWrapper
+      Environment: !Ref Environment
+      ManagedBy: SAM
+
+Resources:
+  # ============================================================================
+  # API Gateway
+  # ============================================================================
+  
+  AgentApi:
+    Type: AWS::Serverless::Api
+    DependsOn: ApiGatewayLogGroup
+    Properties:
+      Name: !Sub 'vvfgeofleet-agent-api-${Environment}'
+      StageName: !Ref Environment
+      Auth:
+        DefaultAuthorizer: CognitoAuthorizer
+        Authorizers:
+          CognitoAuthorizer:
+            UserPoolArn: !If
+              - CreateCognitoPool
+              - !GetAtt UserPool.Arn
+              - !Ref CognitoUserPoolArn
+      Cors:
+        AllowOrigin: "'*'"
+        AllowHeaders: "'Content-Type,X-Amz-Date,Authorization,X-Api-Key,X-Amz-Security-Token'"
+        AllowMethods: "'GET,POST,OPTIONS'"
+        MaxAge: "'3600'"
+      TracingEnabled: true
+      AccessLogSetting:
+        DestinationArn: !GetAtt ApiGatewayLogGroup.Arn
+        Format: '$context.requestId $context.identity.sourceIp $context.identity.userArn $context.requestTime $context.httpMethod $context.resourcePath $context.status $context.error.message $context.error.messageString $context.integrationLatency $context.responseLatency'
+      MethodSettings:
+        - ResourcePath: '/*'
+          HttpMethod: '*'
+          LoggingLevel: !If [IsProduction, 'INFO', 'INFO']
+          DataTraceEnabled: !If [IsDevelopment, true, false]
+          MetricsEnabled: true
+      Tags:
+        Name: !Sub 'vvfgeofleet-agent-api-${Environment}'
+
+  # ============================================================================
+  # DynamoDB Tables
+  # ============================================================================
+  
+  SessionsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub 'AgentSessions-${Environment}'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+        - AttributeName: SK
+          AttributeType: S
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+        - AttributeName: SK
+          KeyType: RANGE
+      TimeToLiveSpecification:
+        Enabled: true
+        AttributeName: ttl
+      StreamSpecification:
+        StreamViewType: NEW_AND_OLD_IMAGES
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: !If [IsProduction, true, false]
+      Tags:
+        - Key: Name
+          Value: !Sub 'AgentSessions-${Environment}'
+        - Key: Purpose
+          Value: 'Store conversation state and clarification history'
+  
+  RateLimitsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub 'RateLimits-${Environment}'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+        - AttributeName: SK
+          AttributeType: S
+        - AttributeName: date
+          AttributeType: S
+        - AttributeName: api_calls_today
+          AttributeType: N
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+        - AttributeName: SK
+          KeyType: RANGE
+      GlobalSecondaryIndexes:
+        - IndexName: DailyUsageIndex
+          KeySchema:
+            - AttributeName: date
+              KeyType: HASH
+            - AttributeName: api_calls_today
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+      TimeToLiveSpecification:
+        Enabled: true
+        AttributeName: ttl
+      Tags:
+        - Key: Name
+          Value: !Sub 'RateLimits-${Environment}'
+        - Key: Purpose
+          Value: 'Track per-user request and API call quotas'
+  
+  AuditLogTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub 'AuditLog-${Environment}'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+        - AttributeName: SK
+          AttributeType: S
+        - AttributeName: event_type
+          AttributeType: S
+        - AttributeName: timestamp
+          AttributeType: S
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+        - AttributeName: SK
+          KeyType: RANGE
+      GlobalSecondaryIndexes:
+        - IndexName: EventTypeIndex
+          KeySchema:
+            - AttributeName: event_type
+              KeyType: HASH
+            - AttributeName: timestamp
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+      StreamSpecification:
+        StreamViewType: NEW_AND_OLD_IMAGES
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      Tags:
+        - Key: Name
+          Value: !Sub 'AuditLog-${Environment}'
+        - Key: Purpose
+          Value: 'Tamper-resistant audit trail for position updates and sensitive queries'
+        - Key: Retention
+          Value: !If [IsProduction, '7-years', '90-days']
+  
+  # ============================================================================
+  # Idempotency Cache
+  # ============================================================================
+  # 
+  # Purpose: Prevent duplicate position updates within a 5-minute window
+  # 
+  # Design Decision: Using DynamoDB for v1 (serverless, simpler setup)
+  # - DynamoDB provides sufficient performance for idempotency checks (<10ms P50)
+  # - Automatic TTL management with 5-minute expiration
+  # - No VPC setup required (vs. ElastiCache Redis)
+  # 
+  # Future Optimization: ElastiCache Redis cluster can be added for sub-millisecond
+  # latency if DynamoDB becomes a bottleneck. This requires:
+  # - VPC configuration with private subnets
+  # - Lambda VPC integration (adds cold start latency)
+  # - Redis connection pooling in Action Group Lambda
+  # - Estimated cost increase: ~$15/month for t4g.micro cache node
+  # 
+  # Idempotency Key Generation (in Action Group Lambda):
+  # - Hash = SHA256(user_id + vehicle_id + lat + lon + timestamp_minute)
+  # - Coordinates rounded to 6 decimal places (~0.1m precision)
+  # - Timestamp truncated to minute precision
+  # - Example: "IDEM#sha256(user123:APS.12345:45.500000:9.200000:2024-12-26T10:30:00Z)"
+  # 
+  # Workflow:
+  # 1. User confirms position update
+  # 2. Action Group generates idempotency key from request parameters
+  # 3. Check if key exists in cache (DynamoDB GetItem)
+  # 4. If exists and TTL not expired: return cached success, skip API call
+  # 5. If not exists: call Legacy API, store key with 5-min TTL
+  # 6. Write audit log entry with idempotency key
+  # 
+  # Validates Requirements: 7 (Idempotency), 15 (Model Configuration), 24 (Caching)
+  # 
+  IdempotencyKeysTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub 'IdempotencyKeys-${Environment}'
+      BillingMode: PAY_PER_REQUEST  # Cost-optimized for sporadic position updates
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+      TimeToLiveSpecification:
+        Enabled: true
+        AttributeName: ttl  # Automatic cleanup after 5 minutes
+      Tags:
+        - Key: Name
+          Value: !Sub 'IdempotencyKeys-${Environment}'
+        - Key: Purpose
+          Value: 'Prevent duplicate position updates (5-minute TTL)'
+        - Key: Requirement
+          Value: '7, 15, 24'
+        - Key: CacheStrategy
+          Value: 'DynamoDB-v1-ElastiCache-future'
+  
+  HandoffTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub 'HandoffQueue-${Environment}'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+        - AttributeName: SK
+          AttributeType: S
+        - AttributeName: status
+          AttributeType: S
+        - AttributeName: escalation_time
+          AttributeType: S
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+        - AttributeName: SK
+          KeyType: RANGE
+      GlobalSecondaryIndexes:
+        - IndexName: StatusIndex
+          KeySchema:
+            - AttributeName: status
+              KeyType: HASH
+            - AttributeName: escalation_time
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+      Tags:
+        - Key: Name
+          Value: !Sub 'HandoffQueue-${Environment}'
+        - Key: Purpose
+          Value: 'Track escalated requests awaiting human review'
+
+  # ============================================================================
+  # SQS Queues
+  # ============================================================================
+  
+  HandoffQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub 'AgentHandoffQueue-${Environment}.fifo'
+      FifoQueue: true
+      ContentBasedDeduplication: true
+      MessageRetentionPeriod: 1209600  # 14 days
+      VisibilityTimeout: 300  # 5 minutes
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt HandoffDeadLetterQueue.Arn
+        maxReceiveCount: 3
+      Tags:
+        - Key: Name
+          Value: !Sub 'AgentHandoffQueue-${Environment}'
+        - Key: Purpose
+          Value: 'Queue unclear/unsupported requests for human review'
+  
+  HandoffDeadLetterQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub 'AgentHandoffQueue-DLQ-${Environment}.fifo'
+      FifoQueue: true
+      MessageRetentionPeriod: 1209600  # 14 days
+      Tags:
+        - Key: Name
+          Value: !Sub 'AgentHandoffQueue-DLQ-${Environment}'
+
+  # ============================================================================
+  # SNS Topics
+  # ============================================================================
+  
+  UserNotificationTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub 'AgentUserNotifications-${Environment}'
+      DisplayName: 'VVFGeoFleet Agent User Notifications'
+      DeliveryStatusLogging:
+        - Protocol: http
+          SuccessFeedbackRoleArn: !GetAtt SNSDeliveryStatusRole.Arn
+          SuccessFeedbackSampleRate: !If [IsProduction, 100, 10]
+          FailureFeedbackRoleArn: !GetAtt SNSDeliveryStatusRole.Arn
+        - Protocol: https
+          SuccessFeedbackRoleArn: !GetAtt SNSDeliveryStatusRole.Arn
+          SuccessFeedbackSampleRate: !If [IsProduction, 100, 10]
+          FailureFeedbackRoleArn: !GetAtt SNSDeliveryStatusRole.Arn
+        - Protocol: sms
+          SuccessFeedbackRoleArn: !GetAtt SNSDeliveryStatusRole.Arn
+          SuccessFeedbackSampleRate: 100
+          FailureFeedbackRoleArn: !GetAtt SNSDeliveryStatusRole.Arn
+      KmsMasterKeyId: !If [IsProduction, !Ref SNSEncryptionKey, !Ref 'AWS::NoValue']
+      Tags:
+        - Key: Name
+          Value: !Sub 'AgentUserNotifications-${Environment}'
+        - Key: Purpose
+          Value: 'Send handoff notifications to users'
+        - Key: Requirement
+          Value: '2.4, 4, NFR-32'
+  
+  UserNotificationTopicPolicy:
+    Type: AWS::SNS::TopicPolicy
+    Properties:
+      Topics:
+        - !Ref UserNotificationTopic
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: AllowHandoffProcessorPublish
+            Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action:
+              - 'SNS:Publish'
+            Resource: !Ref UserNotificationTopic
+            Condition:
+              ArnEquals:
+                'aws:SourceArn': !GetAtt HandoffProcessorFunction.Arn
+          - Sid: AllowAccountAccess
+            Effect: Allow
+            Principal:
+              AWS: !Sub 'arn:aws:iam::${AWSAccountId}:root'
+            Action:
+              - 'SNS:GetTopicAttributes'
+              - 'SNS:SetTopicAttributes'
+              - 'SNS:AddPermission'
+              - 'SNS:RemovePermission'
+              - 'SNS:DeleteTopic'
+              - 'SNS:Subscribe'
+              - 'SNS:ListSubscriptionsByTopic'
+              - 'SNS:Publish'
+            Resource: !Ref UserNotificationTopic
+  
+  FleetManagerTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub 'AgentFleetManagerAlerts-${Environment}'
+      DisplayName: 'VVFGeoFleet Fleet Manager Alerts'
+      DeliveryStatusLogging:
+        - Protocol: http
+          SuccessFeedbackRoleArn: !GetAtt SNSDeliveryStatusRole.Arn
+          SuccessFeedbackSampleRate: !If [IsProduction, 100, 10]
+          FailureFeedbackRoleArn: !GetAtt SNSDeliveryStatusRole.Arn
+        - Protocol: https
+          SuccessFeedbackRoleArn: !GetAtt SNSDeliveryStatusRole.Arn
+          SuccessFeedbackSampleRate: !If [IsProduction, 100, 10]
+          FailureFeedbackRoleArn: !GetAtt SNSDeliveryStatusRole.Arn
+        - Protocol: sms
+          SuccessFeedbackRoleArn: !GetAtt SNSDeliveryStatusRole.Arn
+          SuccessFeedbackSampleRate: 100
+          FailureFeedbackRoleArn: !GetAtt SNSDeliveryStatusRole.Arn
+        - Protocol: email
+          SuccessFeedbackRoleArn: !GetAtt SNSDeliveryStatusRole.Arn
+          SuccessFeedbackSampleRate: !If [IsProduction, 100, 10]
+          FailureFeedbackRoleArn: !GetAtt SNSDeliveryStatusRole.Arn
+      KmsMasterKeyId: !If [IsProduction, !Ref SNSEncryptionKey, !Ref 'AWS::NoValue']
+      Tags:
+        - Key: Name
+          Value: !Sub 'AgentFleetManagerAlerts-${Environment}'
+        - Key: Purpose
+          Value: 'Send handoff alerts to fleet managers'
+        - Key: Requirement
+          Value: '2.4, 4, NFR-32'
+  
+  FleetManagerTopicPolicy:
+    Type: AWS::SNS::TopicPolicy
+    Properties:
+      Topics:
+        - !Ref FleetManagerTopic
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: AllowHandoffProcessorPublish
+            Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action:
+              - 'SNS:Publish'
+            Resource: !Ref FleetManagerTopic
+            Condition:
+              ArnEquals:
+                'aws:SourceArn': !GetAtt HandoffProcessorFunction.Arn
+          - Sid: AllowAccountAccess
+            Effect: Allow
+            Principal:
+              AWS: !Sub 'arn:aws:iam::${AWSAccountId}:root'
+            Action:
+              - 'SNS:GetTopicAttributes'
+              - 'SNS:SetTopicAttributes'
+              - 'SNS:AddPermission'
+              - 'SNS:RemovePermission'
+              - 'SNS:DeleteTopic'
+              - 'SNS:Subscribe'
+              - 'SNS:ListSubscriptionsByTopic'
+              - 'SNS:Publish'
+            Resource: !Ref FleetManagerTopic
+  
+  SNSDeliveryStatusRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub 'vvfgeofleet-sns-delivery-status-${Environment}'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: sns.amazonaws.com
+            Action: 'sts:AssumeRole'
+      Policies:
+        - PolicyName: SNSDeliveryStatusPolicy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - 'logs:CreateLogGroup'
+                  - 'logs:CreateLogStream'
+                  - 'logs:PutLogEvents'
+                  - 'logs:PutMetricFilter'
+                  - 'logs:PutRetentionPolicy'
+                Resource: '*'
+      Tags:
+        - Key: Name
+          Value: !Sub 'vvfgeofleet-sns-delivery-status-${Environment}'
+        - Key: Purpose
+          Value: 'Allow SNS to log delivery status to CloudWatch'
+  
+  SNSEncryptionKey:
+    Type: AWS::KMS::Key
+    Condition: IsProduction
+    Properties:
+      Description: !Sub 'KMS key for SNS topic encryption in ${Environment}'
+      KeyPolicy:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: Enable IAM User Permissions
+            Effect: Allow
+            Principal:
+              AWS: !Sub 'arn:aws:iam::${AWSAccountId}:root'
+            Action: 'kms:*'
+            Resource: '*'
+          - Sid: Allow SNS to use the key
+            Effect: Allow
+            Principal:
+              Service: sns.amazonaws.com
+            Action:
+              - 'kms:Decrypt'
+              - 'kms:GenerateDataKey'
+            Resource: '*'
+          - Sid: Allow Lambda to use the key
+            Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action:
+              - 'kms:Decrypt'
+              - 'kms:GenerateDataKey'
+            Resource: '*'
+      Tags:
+        - Key: Name
+          Value: !Sub 'vvfgeofleet-sns-encryption-${Environment}'
+        - Key: Purpose
+          Value: 'Encrypt SNS notifications at rest'
+  
+  SNSEncryptionKeyAlias:
+    Type: AWS::KMS::Alias
+    Condition: IsProduction
+    Properties:
+      AliasName: !Sub 'alias/vvfgeofleet-sns-${Environment}'
+      TargetKeyId: !Ref SNSEncryptionKey
+
+  # ============================================================================
+  # Cognito User Pool (Optional)
+  # ============================================================================
+  
+  UserPool:
+    Type: AWS::Cognito::UserPool
+    Condition: CreateCognitoPool
+    Properties:
+      UserPoolName: !Sub 'vvfgeofleet-agent-users-${Environment}'
+      UsernameAttributes:
+        - email
+      AutoVerifiedAttributes:
+        - email
+      Schema:
+        - Name: email
+          Required: true
+          Mutable: true
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 8
+          RequireUppercase: true
+          RequireLowercase: true
+          RequireNumbers: true
+          RequireSymbols: true
+      MfaConfiguration: OPTIONAL
+      UserPoolTags:
+        Name: !Sub 'vvfgeofleet-agent-users-${Environment}'
+        Purpose: 'Authentication for AgentCore Wrapper'
+  
+  UserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Condition: CreateCognitoPool
+    Properties:
+      ClientName: !Sub 'vvfgeofleet-agent-client-${Environment}'
+      UserPoolId: !Ref UserPool
+      GenerateSecret: false
+      ExplicitAuthFlows:
+        - ALLOW_USER_SRP_AUTH
+        - ALLOW_REFRESH_TOKEN_AUTH
+      PreventUserExistenceErrors: ENABLED
+      AccessTokenValidity: 1  # 1 hour
+      IdTokenValidity: 1
+      RefreshTokenValidity: 30  # 30 days
+      TokenValidityUnits:
+        AccessToken: hours
+        IdToken: hours
+        RefreshToken: days
+
+  FleetReadersGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Condition: CreateCognitoPool
+    Properties:
+      GroupName: fleet_readers
+      Description: 'Users who can query vehicle positions (GET operations)'
+      UserPoolId: !Ref UserPool
+      Precedence: 10
+  
+  PositionUpdatersGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Condition: CreateCognitoPool
+    Properties:
+      GroupName: position_updaters
+      Description: 'Users who can submit position updates (POST operations)'
+      UserPoolId: !Ref UserPool
+      Precedence: 5
+  
+  FleetManagersGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Condition: CreateCognitoPool
+    Properties:
+      GroupName: fleet_managers
+      Description: 'Managers with elevated permissions and handoff queue access'
+      UserPoolId: !Ref UserPool
+      Precedence: 1
+
+  # ============================================================================
+  # Lambda Functions
+  # ============================================================================
+  
+  AuthorizerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub 'vvfgeofleet-agent-authorizer-${Environment}'
+      Description: 'Extract user identity from JWT and inject user context into AgentCore'
+      CodeUri: functions/authorizer/
+      Handler: dist/index.handler
+      MemorySize: 256
+      Timeout: 10
+      Environment:
+        Variables:
+          USER_POOL_ID: !If
+            - CreateCognitoPool
+            - !Ref UserPool
+            - !Select [1, !Split ['/', !Ref CognitoUserPoolArn]]
+          SESSIONS_TABLE_NAME: !Ref SessionsTable
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref SessionsTable
+        - Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Action:
+                - 'cognito-idp:GetUser'
+                - 'cognito-idp:AdminGetUser'
+                - 'cognito-idp:AdminListGroupsForUser'
+              Resource: !If
+                - CreateCognitoPool
+                - !GetAtt UserPool.Arn
+                - !Ref CognitoUserPoolArn
+      Events:
+        ApiEvent:
+          Type: Api
+          Properties:
+            RestApiId: !Ref AgentApi
+            Path: /chat
+            Method: POST
+  
+  ActionGroupFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub 'vvfgeofleet-agent-action-group-${Environment}'
+      Description: 'Execute Legacy API calls, enforce rate limits, validate inputs, maintain audit trail'
+      CodeUri: functions/action-group/
+      Handler: dist/index.handler
+      MemorySize: 512
+      Timeout: 30
+      Environment:
+        Variables:
+          RATE_LIMITS_TABLE_NAME: !Ref RateLimitsTable
+          AUDIT_LOG_TABLE_NAME: !Ref AuditLogTable
+          IDEMPOTENCY_TABLE_NAME: !Ref IdempotencyKeysTable
+          HANDOFF_QUEUE_URL: !Ref HandoffQueue
+          BEDROCK_MODEL_ID: !Ref BedrockModelId
+          BEDROCK_REGION: !Ref BedrockRegion
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref RateLimitsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref AuditLogTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref IdempotencyKeysTable
+        - SQSSendMessagePolicy:
+            QueueName: !GetAtt HandoffQueue.QueueName
+        - Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Action:
+                - 'bedrock:InvokeAgent'
+                - 'bedrock:GetAgent'
+              Resource: !Sub 'arn:aws:bedrock:${BedrockRegion}:${AWSAccountId}:agent/*'
+            - Effect: Allow
+              Action:
+                - 'xray:PutTraceSegments'
+                - 'xray:PutTelemetryRecords'
+              Resource: '*'
+  
+  HandoffProcessorFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub 'vvfgeofleet-agent-handoff-processor-${Environment}'
+      Description: 'Process escalations, notify users and fleet managers'
+      CodeUri: functions/handoff-processor/
+      Handler: dist/index.handler
+      MemorySize: 256
+      Timeout: 60
+      Environment:
+        Variables:
+          HANDOFF_TABLE_NAME: !Ref HandoffTable
+          USER_NOTIFICATION_TOPIC_ARN: !Ref UserNotificationTopic
+          FLEET_MANAGER_TOPIC_ARN: !Ref FleetManagerTopic
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref HandoffTable
+        - SNSPublishMessagePolicy:
+            TopicName: !GetAtt UserNotificationTopic.TopicName
+        - SNSPublishMessagePolicy:
+            TopicName: !GetAtt FleetManagerTopic.TopicName
+      Events:
+        HandoffQueueEvent:
+          Type: SQS
+          Properties:
+            Queue: !GetAtt HandoffQueue.Arn
+            BatchSize: 10
+            MaximumBatchingWindowInSeconds: 5
+  
+  AgentCoreInvokerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub 'vvfgeofleet-agent-invoker-${Environment}'
+      Description: 'Inject user context into AgentCore sessions and forward chat requests'
+      CodeUri: functions/agentcore-invoker/
+      Handler: dist/index.handler
+      MemorySize: 512
+      Timeout: 30
+      Environment:
+        Variables:
+          AGENT_ID: !Ref BedrockAgentId
+          AGENT_ALIAS_ID: !Ref BedrockAgentAliasId
+          SESSIONS_TABLE: !Ref SessionsTable
+          BEDROCK_REGION: !Ref BedrockRegion
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref SessionsTable
+        - Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Action:
+                - 'bedrock:InvokeAgent'
+              Resource: !Sub 'arn:aws:bedrock:${BedrockRegion}:${AWSAccountId}:agent/*'
+            - Effect: Allow
+              Action:
+                - 'xray:PutTraceSegments'
+                - 'xray:PutTelemetryRecords'
+              Resource: '*'
+      Events:
+        ChatEvent:
+          Type: Api
+          Properties:
+            RestApiId: !Ref AgentApi
+            Path: /chat
+            Method: POST
+            Auth:
+              Authorizer: CognitoAuthorizer
+  
+  SessionManagerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub 'vvfgeofleet-session-manager-${Environment}'
+      Description: 'Retrieve session state from DynamoDB'
+      CodeUri: functions/session-manager/
+      Handler: dist/index.handler
+      MemorySize: 256
+      Timeout: 10
+      Environment:
+        Variables:
+          SESSIONS_TABLE_NAME: !Ref SessionsTable
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref SessionsTable
+      Events:
+        SessionGetEvent:
+          Type: Api
+          Properties:
+            RestApiId: !Ref AgentApi
+            Path: /session/{id}
+            Method: GET
+            Auth:
+              Authorizer: CognitoAuthorizer
+  
+  HandoffQueryFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub 'vvfgeofleet-handoff-query-${Environment}'
+      Description: 'Query handoff status from DynamoDB'
+      CodeUri: functions/handoff-query/
+      Handler: dist/index.handler
+      MemorySize: 256
+      Timeout: 10
+      Environment:
+        Variables:
+          HANDOFF_TABLE_NAME: !Ref HandoffTable
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref HandoffTable
+      Events:
+        HandoffGetEvent:
+          Type: Api
+          Properties:
+            RestApiId: !Ref AgentApi
+            Path: /handoff/{id}
+            Method: GET
+            Auth:
+              Authorizer: CognitoAuthorizer
+
+  # ============================================================================
+  # CloudWatch Log Groups
+  # ============================================================================
+  
+  AuthorizerLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/vvfgeofleet-agent-authorizer-${Environment}'
+      RetentionInDays: !If [IsProduction, 90, 7]
+      KmsKeyId: !GetAtt LogsEncryptionKey.Arn
+  
+  ActionGroupLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/vvfgeofleet-agent-action-group-${Environment}'
+      RetentionInDays: !If [IsProduction, 90, 7]
+      KmsKeyId: !GetAtt LogsEncryptionKey.Arn
+  
+  HandoffProcessorLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/vvfgeofleet-agent-handoff-processor-${Environment}'
+      RetentionInDays: !If [IsProduction, 90, 7]
+      KmsKeyId: !GetAtt LogsEncryptionKey.Arn
+  
+  AgentCoreInvokerLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/vvfgeofleet-agent-invoker-${Environment}'
+      RetentionInDays: !If [IsProduction, 90, 7]
+      KmsKeyId: !GetAtt LogsEncryptionKey.Arn
+  
+  SessionManagerLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/vvfgeofleet-session-manager-${Environment}'
+      RetentionInDays: !If [IsProduction, 90, 7]
+      KmsKeyId: !GetAtt LogsEncryptionKey.Arn
+  
+  HandoffQueryLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/vvfgeofleet-handoff-query-${Environment}'
+      RetentionInDays: !If [IsProduction, 90, 7]
+      KmsKeyId: !GetAtt LogsEncryptionKey.Arn
+  
+  ApiGatewayLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/apigateway/vvfgeofleet-agent-api-${Environment}'
+      RetentionInDays: !If [IsProduction, 90, 7]
+      KmsKeyId: !GetAtt LogsEncryptionKey.Arn
+  
+  SNSUserNotificationLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/sns/${AWS::Region}/${AWSAccountId}/AgentUserNotifications-${Environment}/DirectPublishToPhoneNumber'
+      RetentionInDays: !If [IsProduction, 90, 7]
+      KmsKeyId: !GetAtt LogsEncryptionKey.Arn
+  
+  SNSUserNotificationFailureLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/sns/${AWS::Region}/${AWSAccountId}/AgentUserNotifications-${Environment}/DirectPublishToPhoneNumber/Failure'
+      RetentionInDays: !If [IsProduction, 90, 7]
+      KmsKeyId: !GetAtt LogsEncryptionKey.Arn
+  
+  SNSFleetManagerLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/sns/${AWS::Region}/${AWSAccountId}/AgentFleetManagerAlerts-${Environment}/DirectPublishToPhoneNumber'
+      RetentionInDays: !If [IsProduction, 90, 7]
+      KmsKeyId: !GetAtt LogsEncryptionKey.Arn
+  
+  SNSFleetManagerFailureLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/sns/${AWS::Region}/${AWSAccountId}/AgentFleetManagerAlerts-${Environment}/DirectPublishToPhoneNumber/Failure'
+      RetentionInDays: !If [IsProduction, 90, 7]
+      KmsKeyId: !GetAtt LogsEncryptionKey.Arn
+
+  # ============================================================================
+  # CloudWatch Alarms
+  # ============================================================================
+  
+  ActionGroupErrorAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub 'vvfgeofleet-agent-action-group-errors-${Environment}'
+      AlarmDescription: 'Alert when Action Group Lambda error rate exceeds 10%'
+      MetricName: Errors
+      Namespace: AWS/Lambda
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 10
+      ComparisonOperator: GreaterThanThreshold
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref ActionGroupFunction
+      TreatMissingData: notBreaching
+  
+  ApiGatewayLatencyAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub 'vvfgeofleet-agent-api-latency-${Environment}'
+      AlarmDescription: 'Alert when API Gateway P95 latency exceeds 5 seconds'
+      MetricName: Latency
+      Namespace: AWS/ApiGateway
+      ExtendedStatistic: p95
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 5000
+      ComparisonOperator: GreaterThanThreshold
+      Dimensions:
+        - Name: ApiName
+          Value: !Sub 'vvfgeofleet-agent-api-${Environment}'
+      TreatMissingData: notBreaching
+  
+  HandoffQueueDepthAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub 'vvfgeofleet-agent-handoff-queue-depth-${Environment}'
+      AlarmDescription: 'Alert when handoff queue depth exceeds 50 messages'
+      MetricName: ApproximateNumberOfMessagesVisible
+      Namespace: AWS/SQS
+      Statistic: Average
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 50
+      ComparisonOperator: GreaterThanThreshold
+      Dimensions:
+        - Name: QueueName
+          Value: !GetAtt HandoffQueue.QueueName
+      TreatMissingData: notBreaching
+  
+  DynamoDBThrottleAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub 'vvfgeofleet-agent-dynamodb-throttle-${Environment}'
+      AlarmDescription: 'Alert when DynamoDB throttles requests'
+      MetricName: UserErrors
+      Namespace: AWS/DynamoDB
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 10
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+
+  # ============================================================================
+  # KMS Keys for Encryption
+  # ============================================================================
+  
+  LogsEncryptionKey:
+    Type: AWS::KMS::Key
+    Properties:
+      Description: !Sub 'KMS key for CloudWatch Logs encryption in ${Environment}'
+      KeyPolicy:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: Enable IAM User Permissions
+            Effect: Allow
+            Principal:
+              AWS: !Sub 'arn:aws:iam::${AWSAccountId}:root'
+            Action: 'kms:*'
+            Resource: '*'
+          - Sid: Allow CloudWatch Logs to use the key
+            Effect: Allow
+            Principal:
+              Service: !Sub 'logs.${AWS::Region}.amazonaws.com'
+            Action:
+              - 'kms:Encrypt'
+              - 'kms:Decrypt'
+              - 'kms:ReEncrypt*'
+              - 'kms:GenerateDataKey*'
+              - 'kms:CreateGrant'
+              - 'kms:DescribeKey'
+            Resource: '*'
+            Condition:
+              ArnLike:
+                'kms:EncryptionContext:aws:logs:arn': !Sub 'arn:aws:logs:${AWS::Region}:${AWSAccountId}:log-group:*'
+      Tags:
+        - Key: Name
+          Value: !Sub 'vvfgeofleet-logs-encryption-${Environment}'
+        - Key: Purpose
+          Value: 'Encrypt CloudWatch Logs at rest'
+  
+  LogsEncryptionKeyAlias:
+    Type: AWS::KMS::Alias
+    Properties:
+      AliasName: !Sub 'alias/vvfgeofleet-logs-${Environment}'
+      TargetKeyId: !Ref LogsEncryptionKey
+
+  # ============================================================================
+  # X-Ray Sampling Rules
+  # ============================================================================
+  
+  XRaySamplingRule:
+    Type: AWS::XRay::SamplingRule
+    Properties:
+      RuleName: !Sub 'vvfgeofleet-agent-${Environment}'
+      Priority: 1000
+      Version: 1
+      ReservoirSize: !If [IsProduction, 10, 1]
+      FixedRate: !If [IsProduction, 0.05, 0.1]
+      URLPath: '*'
+      Host: '*'
+      HTTPMethod: '*'
+      ServiceType: '*'
+      ServiceName: !Sub 'vvfgeofleet-agent-${Environment}'
+      ResourceARN: '*'
+      Attributes:
+        Environment: !Ref Environment
+
+  # ============================================================================
+  # CloudWatch Dashboards
+  # ============================================================================
+  
+  UserExperienceDashboard:
+    Type: AWS::CloudWatch::Dashboard
+    Properties:
+      DashboardName: !Sub 'VVFGeoFleet-UserExperience-${Environment}'
+      DashboardBody: !Sub |
+        {
+          "widgets": [
+            {
+              "type": "metric",
+              "properties": {
+                "metrics": [
+                  ["AWS/ApiGateway", "Count", {"stat": "Sum", "label": "Total Requests"}],
+                  [".", "5XXError", {"stat": "Sum", "label": "5XX Errors"}],
+                  [".", "4XXError", {"stat": "Sum", "label": "4XX Errors"}]
+                ],
+                "view": "timeSeries",
+                "stacked": false,
+                "region": "${AWS::Region}",
+                "title": "Request Volume and Errors",
+                "period": 300,
+                "yAxis": {
+                  "left": {
+                    "min": 0
+                  }
+                }
+              }
+            },
+            {
+              "type": "metric",
+              "properties": {
+                "metrics": [
+                  ["AWS/ApiGateway", "Latency", {"stat": "p50", "label": "P50 Latency"}],
+                  ["...", {"stat": "p95", "label": "P95 Latency"}],
+                  ["...", {"stat": "p99", "label": "P99 Latency"}]
+                ],
+                "view": "timeSeries",
+                "stacked": false,
+                "region": "${AWS::Region}",
+                "title": "API Latency",
+                "period": 300,
+                "yAxis": {
+                  "left": {
+                    "min": 0
+                  }
+                },
+                "annotations": {
+                  "horizontal": [
+                    {
+                      "label": "P95 Threshold (3s)",
+                      "value": 3000,
+                      "fill": "above"
+                    },
+                    {
+                      "label": "P99 Threshold (8s)",
+                      "value": 8000,
+                      "fill": "above"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "type": "metric",
+              "properties": {
+                "metrics": [
+                  ["AWS/Lambda", "Duration", {"stat": "Average", "label": "Avg Duration"}],
+                  ["...", {"stat": "p95", "label": "P95 Duration"}]
+                ],
+                "view": "timeSeries",
+                "stacked": false,
+                "region": "${AWS::Region}",
+                "title": "Lambda Execution Duration",
+                "period": 300
+              }
+            },
+            {
+              "type": "log",
+              "properties": {
+                "query": "SOURCE '/aws/lambda/vvfgeofleet-agent-action-group-${Environment}'\n| fields @timestamp, @message\n| filter @message like /handoff/\n| stats count() as handoff_count by bin(5m)",
+                "region": "${AWS::Region}",
+                "title": "Handoff Rate",
+                "stacked": false
+              }
+            },
+            {
+              "type": "log",
+              "properties": {
+                "query": "SOURCE '/aws/lambda/vvfgeofleet-agent-action-group-${Environment}'\n| fields @timestamp, @message\n| filter @message like /clarification/\n| stats count() as clarification_count by bin(5m)",
+                "region": "${AWS::Region}",
+                "title": "Clarification Rate",
+                "stacked": false
+              }
+            },
+            {
+              "type": "metric",
+              "properties": {
+                "metrics": [
+                  ["AWS/SQS", "ApproximateNumberOfMessagesVisible", {"stat": "Average", "label": "Messages in Queue"}]
+                ],
+                "view": "timeSeries",
+                "stacked": false,
+                "region": "${AWS::Region}",
+                "title": "Handoff Queue Depth",
+                "period": 300
+              }
+            }
+          ]
+        }
+  
+  SystemHealthDashboard:
+    Type: AWS::CloudWatch::Dashboard
+    Properties:
+      DashboardName: !Sub 'VVFGeoFleet-SystemHealth-${Environment}'
+      DashboardBody: !Sub |
+        {
+          "widgets": [
+            {
+              "type": "metric",
+              "properties": {
+                "metrics": [
+                  ["AWS/Lambda", "Errors", {"stat": "Sum", "label": "Action Group Errors"}, {"dimensions": {"FunctionName": "${ActionGroupFunction}"}}],
+                  ["...", {"dimensions": {"FunctionName": "${AuthorizerFunction}"}, "label": "Authorizer Errors"}],
+                  ["...", {"dimensions": {"FunctionName": "${HandoffProcessorFunction}"}, "label": "Handoff Processor Errors"}]
+                ],
+                "view": "timeSeries",
+                "stacked": false,
+                "region": "${AWS::Region}",
+                "title": "Lambda Errors",
+                "period": 300,
+                "yAxis": {
+                  "left": {
+                    "min": 0
+                  }
+                }
+              }
+            },
+            {
+              "type": "metric",
+              "properties": {
+                "metrics": [
+                  ["AWS/Lambda", "Throttles", {"stat": "Sum"}]
+                ],
+                "view": "timeSeries",
+                "stacked": false,
+                "region": "${AWS::Region}",
+                "title": "Lambda Throttles",
+                "period": 300
+              }
+            },
+            {
+              "type": "metric",
+              "properties": {
+                "metrics": [
+                  ["AWS/DynamoDB", "ConsumedReadCapacityUnits", {"stat": "Sum", "label": "Read Capacity"}],
+                  [".", "ConsumedWriteCapacityUnits", {"stat": "Sum", "label": "Write Capacity"}]
+                ],
+                "view": "timeSeries",
+                "stacked": false,
+                "region": "${AWS::Region}",
+                "title": "DynamoDB Capacity Consumption",
+                "period": 300
+              }
+            },
+            {
+              "type": "metric",
+              "properties": {
+                "metrics": [
+                  ["AWS/DynamoDB", "UserErrors", {"stat": "Sum", "label": "DynamoDB Throttles"}]
+                ],
+                "view": "timeSeries",
+                "stacked": false,
+                "region": "${AWS::Region}",
+                "title": "DynamoDB Throttling",
+                "period": 300,
+                "annotations": {
+                  "horizontal": [
+                    {
+                      "label": "Throttle Threshold",
+                      "value": 10,
+                      "fill": "above"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "type": "log",
+              "properties": {
+                "query": "SOURCE '/aws/lambda/vvfgeofleet-agent-action-group-${Environment}'\n| fields @timestamp, @message\n| filter @message like /circuit.*open/\n| stats count() as circuit_breaker_trips by bin(5m)",
+                "region": "${AWS::Region}",
+                "title": "Circuit Breaker State",
+                "stacked": false
+              }
+            },
+            {
+              "type": "metric",
+              "properties": {
+                "metrics": [
+                  ["AWS/SQS", "ApproximateNumberOfMessagesVisible", {"stat": "Average", "label": "Handoff Queue"}],
+                  ["...", {"stat": "Average", "label": "DLQ"}, {"dimensions": {"QueueName": "${HandoffDeadLetterQueue.QueueName}"}}]
+                ],
+                "view": "timeSeries",
+                "stacked": false,
+                "region": "${AWS::Region}",
+                "title": "Queue Depths",
+                "period": 300
+              }
+            },
+            {
+              "type": "metric",
+              "properties": {
+                "metrics": [
+                  ["AWS/Lambda", "ConcurrentExecutions", {"stat": "Maximum"}]
+                ],
+                "view": "timeSeries",
+                "stacked": false,
+                "region": "${AWS::Region}",
+                "title": "Lambda Concurrent Executions",
+                "period": 300
+              }
+            },
+            {
+              "type": "log",
+              "properties": {
+                "query": "SOURCE '/aws/lambda/vvfgeofleet-agent-action-group-${Environment}'\n| fields @timestamp, requestId, @message\n| filter @type = \"REPORT\"\n| stats avg(@duration), max(@duration), pct(@duration, 95) by bin(5m)",
+                "region": "${AWS::Region}",
+                "title": "Lambda Performance Metrics",
+                "stacked": false
+              }
+            }
+          ]
+        }
+  
+  SecurityMetricsDashboard:
+    Type: AWS::CloudWatch::Dashboard
+    Properties:
+      DashboardName: !Sub 'VVFGeoFleet-Security-${Environment}'
+      DashboardBody: !Sub |
+        {
+          "widgets": [
+            {
+              "type": "log",
+              "properties": {
+                "query": "SOURCE '/aws/lambda/vvfgeofleet-agent-authorizer-${Environment}'\n| fields @timestamp, @message\n| filter @message like /unauthorized/\n| stats count() as unauthorized_attempts by bin(5m)",
+                "region": "${AWS::Region}",
+                "title": "Unauthorized Access Attempts",
+                "stacked": false
+              }
+            },
+            {
+              "type": "log",
+              "properties": {
+                "query": "SOURCE '/aws/lambda/vvfgeofleet-agent-action-group-${Environment}'\n| fields @timestamp, @message\n| filter @message like /rate.*limit.*exceeded/\n| stats count() as rate_limit_violations by bin(5m)",
+                "region": "${AWS::Region}",
+                "title": "Rate Limit Violations",
+                "stacked": false
+              }
+            },
+            {
+              "type": "metric",
+              "properties": {
+                "metrics": [
+                  ["AWS/ApiGateway", "4XXError", {"stat": "Sum", "label": "4XX Errors (Auth Failures)"}]
+                ],
+                "view": "timeSeries",
+                "stacked": false,
+                "region": "${AWS::Region}",
+                "title": "API Gateway Authentication Errors",
+                "period": 300
+              }
+            },
+            {
+              "type": "log",
+              "properties": {
+                "query": "SOURCE '/aws/lambda/vvfgeofleet-agent-action-group-${Environment}'\n| fields @timestamp, userId, action\n| filter action = \"position_update\"\n| stats count() as updates by userId, bin(1h)",
+                "region": "${AWS::Region}",
+                "title": "Position Updates by User",
+                "stacked": false
+              }
+            },
+            {
+              "type": "log",
+              "properties": {
+                "query": "SOURCE '/aws/lambda/vvfgeofleet-agent-action-group-${Environment}'\n| fields @timestamp, @message\n| filter @message like /prompt.*injection/ or @message like /suspicious.*input/\n| stats count() as suspicious_inputs by bin(5m)",
+                "region": "${AWS::Region}",
+                "title": "Potential Prompt Injection Attempts",
+                "stacked": false
+              }
+            },
+            {
+              "type": "log",
+              "properties": {
+                "query": "SOURCE '/aws/lambda/vvfgeofleet-agent-action-group-${Environment}'\n| fields @timestamp, userId, apiCallCount\n| filter apiCallCount > 180\n| stats count() as high_usage_users by userId, bin(1d)",
+                "region": "${AWS::Region}",
+                "title": "Users Exceeding 90% API Call Limit",
+                "stacked": false
+              }
+            }
+          ]
+        }
+
+Outputs:
+  # API Gateway
+  ApiGatewayUrl:
+    Description: 'API Gateway endpoint URL'
+    Value: !Sub 'https://${AgentApi}.execute-api.${AWS::Region}.amazonaws.com/${Environment}'
+    Export:
+      Name: !Sub '${AWS::StackName}-ApiUrl'
+  
+  ApiGatewayId:
+    Description: 'API Gateway ID'
+    Value: !Ref AgentApi
+    Export:
+      Name: !Sub '${AWS::StackName}-ApiId'
+  
+  # DynamoDB Tables
+  SessionsTableName:
+    Description: 'Sessions DynamoDB table name'
+    Value: !Ref SessionsTable
+    Export:
+      Name: !Sub '${AWS::StackName}-SessionsTable'
+  
+  RateLimitsTableName:
+    Description: 'Rate Limits DynamoDB table name'
+    Value: !Ref RateLimitsTable
+    Export:
+      Name: !Sub '${AWS::StackName}-RateLimitsTable'
+  
+  AuditLogTableName:
+    Description: 'Audit Log DynamoDB table name'
+    Value: !Ref AuditLogTable
+    Export:
+      Name: !Sub '${AWS::StackName}-AuditLogTable'
+  
+  IdempotencyKeysTableName:
+    Description: 'Idempotency Keys DynamoDB table name'
+    Value: !Ref IdempotencyKeysTable
+    Export:
+      Name: !Sub '${AWS::StackName}-IdempotencyKeysTable'
+  
+  HandoffTableName:
+    Description: 'Handoff Queue DynamoDB table name'
+    Value: !Ref HandoffTable
+    Export:
+      Name: !Sub '${AWS::StackName}-HandoffTable'
+  
+  # Lambda Functions
+  AuthorizerFunctionArn:
+    Description: 'Authorizer Lambda function ARN'
+    Value: !GetAtt AuthorizerFunction.Arn
+    Export:
+      Name: !Sub '${AWS::StackName}-AuthorizerArn'
+  
+  ActionGroupFunctionArn:
+    Description: 'Action Group Lambda function ARN'
+    Value: !GetAtt ActionGroupFunction.Arn
+    Export:
+      Name: !Sub '${AWS::StackName}-ActionGroupArn'
+  
+  HandoffProcessorFunctionArn:
+    Description: 'Handoff Processor Lambda function ARN'
+    Value: !GetAtt HandoffProcessorFunction.Arn
+    Export:
+      Name: !Sub '${AWS::StackName}-HandoffProcessorArn'
+  
+  AgentCoreInvokerFunctionArn:
+    Description: 'AgentCore Invoker Lambda function ARN'
+    Value: !GetAtt AgentCoreInvokerFunction.Arn
+    Export:
+      Name: !Sub '${AWS::StackName}-AgentCoreInvokerArn'
+  
+  SessionManagerFunctionArn:
+    Description: 'Session Manager Lambda function ARN'
+    Value: !GetAtt SessionManagerFunction.Arn
+    Export:
+      Name: !Sub '${AWS::StackName}-SessionManagerArn'
+  
+  HandoffQueryFunctionArn:
+    Description: 'Handoff Query Lambda function ARN'
+    Value: !GetAtt HandoffQueryFunction.Arn
+    Export:
+      Name: !Sub '${AWS::StackName}-HandoffQueryArn'
+  
+  # SQS Queues
+  HandoffQueueUrl:
+    Description: 'Handoff Queue URL'
+    Value: !Ref HandoffQueue
+    Export:
+      Name: !Sub '${AWS::StackName}-HandoffQueueUrl'
+  
+  HandoffQueueArn:
+    Description: 'Handoff Queue ARN'
+    Value: !GetAtt HandoffQueue.Arn
+    Export:
+      Name: !Sub '${AWS::StackName}-HandoffQueueArn'
+  
+  # SNS Topics
+  UserNotificationTopicArn:
+    Description: 'User Notification Topic ARN'
+    Value: !Ref UserNotificationTopic
+    Export:
+      Name: !Sub '${AWS::StackName}-UserNotificationTopicArn'
+  
+  FleetManagerTopicArn:
+    Description: 'Fleet Manager Topic ARN'
+    Value: !Ref FleetManagerTopic
+    Export:
+      Name: !Sub '${AWS::StackName}-FleetManagerTopicArn'
+  
+  # Cognito
+  UserPoolId:
+    Condition: CreateCognitoPool
+    Description: 'Cognito User Pool ID'
+    Value: !Ref UserPool
+    Export:
+      Name: !Sub '${AWS::StackName}-UserPoolId'
+  
+  UserPoolClientId:
+    Condition: CreateCognitoPool
+    Description: 'Cognito User Pool Client ID'
+    Value: !Ref UserPoolClient
+    Export:
+      Name: !Sub '${AWS::StackName}-UserPoolClientId'
+  
+  UserPoolArn:
+    Condition: CreateCognitoPool
+    Description: 'Cognito User Pool ARN'
+    Value: !GetAtt UserPool.Arn
+    Export:
+      Name: !Sub '${AWS::StackName}-UserPoolArn'
+  
+  # Environment
+  StackEnvironment:
+    Description: 'Deployment environment'
+    Value: !Ref Environment
+    Export:
+      Name: !Sub '${AWS::StackName}-Environment'
+  
+  # Monitoring and Observability
+  UserExperienceDashboardUrl:
+    Description: 'CloudWatch Dashboard URL for User Experience metrics'
+    Value: !Sub 'https://console.aws.amazon.com/cloudwatch/home?region=${AWS::Region}#dashboards:name=VVFGeoFleet-UserExperience-${Environment}'
+  
+  SystemHealthDashboardUrl:
+    Description: 'CloudWatch Dashboard URL for System Health metrics'
+    Value: !Sub 'https://console.aws.amazon.com/cloudwatch/home?region=${AWS::Region}#dashboards:name=VVFGeoFleet-SystemHealth-${Environment}'
+  
+  SecurityMetricsDashboardUrl:
+    Description: 'CloudWatch Dashboard URL for Security metrics'
+    Value: !Sub 'https://console.aws.amazon.com/cloudwatch/home?region=${AWS::Region}#dashboards:name=VVFGeoFleet-Security-${Environment}'
+  
+  LogsEncryptionKeyArn:
+    Description: 'KMS Key ARN for CloudWatch Logs encryption'
+    Value: !GetAtt LogsEncryptionKey.Arn
+    Export:
+      Name: !Sub '${AWS::StackName}-LogsEncryptionKeyArn'
+  
+  XRaySamplingRuleName:
+    Description: 'X-Ray sampling rule name'
+    Value: !Sub 'vvfgeofleet-agent-${Environment}'

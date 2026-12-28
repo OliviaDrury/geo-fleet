@@ -1,0 +1,98 @@
+version = 0.1
+
+[default]
+[default.global.parameters]
+stack_name = "vvfgeofleet-agentcore-wrapper"
+region = "ca-central-1"
+confirm_changeset = true
+capabilities = "CAPABILITY_IAM"
+resolve_s3 = true
+s3_prefix = "vvfgeofleet-agentcore-wrapper"
+image_repositories = []
+
+[default.build.parameters]
+cached = true
+parallel = true
+
+[default.validate.parameters]
+lint = true
+
+[default.deploy.parameters]
+capabilities = "CAPABILITY_IAM"
+confirm_changeset = true
+resolve_s3 = true
+s3_prefix = "vvfgeofleet-agentcore-wrapper"
+region = "ca-central-1"
+
+[default.sync.parameters]
+watch = true
+
+[default.local_start_api.parameters]
+warm_containers = "EAGER"
+
+[default.local_start_lambda.parameters]
+warm_containers = "EAGER"
+
+# ============================================================================
+# Development Environment
+# ============================================================================
+
+[dev]
+[dev.global.parameters]
+stack_name = "vvfgeofleet-agentcore-wrapper-dev"
+region = "ca-central-1"
+
+[dev.deploy.parameters]
+parameter_overrides = [
+    "Environment=dev",
+    "AWSAccountId=887826233682",
+    "LegacyApiBaseUrl=https://api-dev.vvfgeofleet.example.com",
+    "BedrockModelId=anthropic.claude-3-5-sonnet-20241022-v2:0",
+    "BedrockRegion=us-west-2",
+    "DataRegion=ca-central-1"
+]
+confirm_changeset = false
+capabilities = "CAPABILITY_IAM"
+
+# ============================================================================
+# Staging Environment
+# ============================================================================
+
+[staging]
+[staging.global.parameters]
+stack_name = "vvfgeofleet-agentcore-wrapper-staging"
+region = "ca-central-1"
+
+[staging.deploy.parameters]
+parameter_overrides = [
+    "Environment=staging",
+    "AWSAccountId=887826233682",
+    "LegacyApiBaseUrl=https://api-staging.vvfgeofleet.example.com",
+    "BedrockModelId=anthropic.claude-3-5-sonnet-20241022-v2:0",
+    "BedrockRegion=us-west-2",
+    "DataRegion=ca-central-1"
+]
+confirm_changeset = true
+capabilities = "CAPABILITY_IAM"
+
+# ============================================================================
+# Production Environment
+# ============================================================================
+
+[production]
+[production.global.parameters]
+stack_name = "vvfgeofleet-agentcore-wrapper-production"
+region = "ca-central-1"
+
+[production.deploy.parameters]
+parameter_overrides = [
+    "Environment=production",
+    "AWSAccountId=887826233682",
+    "LegacyApiBaseUrl=https://api.vvfgeofleet.example.com",
+    "BedrockModelId=anthropic.claude-3-5-sonnet-20241022-v2:0",
+    "BedrockRegion=us-west-2",
+    "DataRegion=ca-central-1"
+]
+confirm_changeset = true
+capabilities = "CAPABILITY_IAM"
+fail_on_empty_changeset = false

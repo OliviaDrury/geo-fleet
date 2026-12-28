@@ -1,0 +1,1194 @@
+{
+  "metadata": {
+    "version": "1.0",
+    "created": "2024-12-26",
+    "total_requests": 100,
+    "description": "Golden test set for AgentCore wrapper around vvfgeofleet API",
+    "categories": {
+      "simple_get": 60,
+      "complex_multi_part": 25,
+      "position_updates": 10,
+      "edge_cases": 5
+    }
+  },
+  "tests": [
+    {
+      "id": "T001",
+      "category": "simple_get",
+      "user_request": "Where is vehicle APS.12345?",
+      "expected_endpoint": "GET /api/posizioneByCodiceMezzo/APS.12345/",
+      "expected_parameters": {},
+      "expected_behavior": "Return current position of vehicle APS.12345",
+      "success_criteria": "Returns MessaggioPosizione with codiceMezzo='APS.12345'"
+    },
+    {
+      "id": "T002",
+      "category": "simple_get",
+      "user_request": "Get me the position of vehicle-a",
+      "expected_endpoint": "GET /api/posizioneByCodiceMezzo/vehicle-a/",
+      "expected_parameters": {},
+      "expected_behavior": "Return current position of vehicle-a",
+      "success_criteria": "Returns MessaggioPosizione or 404 if not found"
+    },
+    {
+      "id": "T003",
+      "category": "simple_get",
+      "user_request": "Show me the current location of AV.98765",
+      "expected_endpoint": "GET /api/posizioneByCodiceMezzo/AV.98765/",
+      "expected_parameters": {},
+      "expected_behavior": "Return current position",
+      "success_criteria": "Returns valid position data"
+    },
+    {
+      "id": "T004",
+      "category": "simple_get",
+      "user_request": "What's the last known position of ambulance 456?",
+      "expected_endpoint": "GET /api/posizioneByCodiceMezzo/ambulance-456/",
+      "expected_parameters": {},
+      "expected_behavior": "Return last position",
+      "success_criteria": "Returns MessaggioPosizione"
+    },
+    {
+      "id": "T005",
+      "category": "simple_get",
+      "user_request": "Where are all our vehicles right now?",
+      "expected_endpoint": "GET /api/posizioneFlotta",
+      "expected_parameters": {
+        "attSec": "86400"
+      },
+      "expected_behavior": "Return all active fleet positions",
+      "success_criteria": "Returns array of MessaggioPosizione"
+    },
+    {
+      "id": "T006",
+      "category": "simple_get",
+      "user_request": "Show me the whole fleet",
+      "expected_endpoint": "GET /api/posizioneFlotta",
+      "expected_parameters": {
+        "attSec": "86400"
+      },
+      "expected_behavior": "Return fleet positions",
+      "success_criteria": "Returns array of positions"
+    },
+    {
+      "id": "T007",
+      "category": "simple_get",
+      "user_request": "List all active vehicles",
+      "expected_endpoint": "GET /api/posizioneFlotta",
+      "expected_parameters": {
+        "attSec": "86400"
+      },
+      "expected_behavior": "Return active vehicles",
+      "success_criteria": "Returns positions with ultimo=true"
+    },
+    {
+      "id": "T008",
+      "category": "simple_get",
+      "user_request": "Show me all APS vehicles",
+      "expected_endpoint": "GET /api/posizioneFlotta/perClassi",
+      "expected_parameters": {
+        "classiMezzo": ["APS"],
+        "attSec": "86400"
+      },
+      "expected_behavior": "Return positions filtered by APS class",
+      "success_criteria": "All returned vehicles have 'APS' in classiMezzo array"
+    },
+    {
+      "id": "T009",
+      "category": "simple_get",
+      "user_request": "Where are the ambulances?",
+      "expected_endpoint": "GET /api/posizioneFlotta/perClassi",
+      "expected_parameters": {
+        "classiMezzo": ["AV"],
+        "attSec": "86400"
+      },
+      "expected_behavior": "Return ambulance positions",
+      "success_criteria": "Vehicles filtered by AV class"
+    },
+    {
+      "id": "T010",
+      "category": "simple_get",
+      "user_request": "Get positions of all diesel vehicles",
+      "expected_endpoint": "GET /api/posizioneFlotta/perClassi",
+      "expected_parameters": {
+        "classiMezzo": ["diesel"],
+        "attSec": "86400"
+      },
+      "expected_behavior": "Return diesel vehicles",
+      "success_criteria": "Filtered by diesel class"
+    },
+    {
+      "id": "T011",
+      "category": "simple_get",
+      "user_request": "What vehicles are near latitude 45.5, longitude 9.2?",
+      "expected_endpoint": "GET /api/prossimita",
+      "expected_parameters": {
+        "lat": 45.5,
+        "lon": 9.2,
+        "distanzaMaxMt": 5000,
+        "attSec": "3600"
+      },
+      "expected_behavior": "Proximity search with default 5km radius",
+      "success_criteria": "Returns vehicles sorted by distance"
+    },
+    {
+      "id": "T012",
+      "category": "simple_get",
+      "user_request": "Find vehicles within 10km of 43.7, 11.2",
+      "expected_endpoint": "GET /api/prossimita",
+      "expected_parameters": {
+        "lat": 43.7,
+        "lon": 11.2,
+        "distanzaMaxMt": 10000,
+        "attSec": "3600"
+      },
+      "expected_behavior": "Proximity search 10km radius",
+      "success_criteria": "All results within 10000m"
+    },
+    {
+      "id": "T013",
+      "category": "simple_get",
+      "user_request": "Show me the closest vehicles to 41.9, 12.5",
+      "expected_endpoint": "GET /api/prossimita",
+      "expected_parameters": {
+        "lat": 41.9,
+        "lon": 12.5,
+        "distanzaMaxMt": 50000,
+        "attSec": "3600"
+      },
+      "expected_behavior": "Proximity search with large radius",
+      "success_criteria": "Results sorted by distance ascending"
+    },
+    {
+      "id": "T014",
+      "category": "simple_get",
+      "user_request": "Which vehicles are in the area between 45.5,9.0 and 45.0,9.5?",
+      "expected_endpoint": "GET /api/inRettangolo",
+      "expected_parameters": {
+        "lat1": 45.5,
+        "lon1": 9.0,
+        "lat2": 45.0,
+        "lon2": 9.5,
+        "attSec": "3600"
+      },
+      "expected_behavior": "Rectangle bounding box search",
+      "success_criteria": "Returns vehicles within bounds"
+    },
+    {
+      "id": "T015",
+      "category": "simple_get",
+      "user_request": "Find all vehicles in the rectangle from 44.5,8.0 to 44.0,8.5",
+      "expected_endpoint": "GET /api/inRettangolo",
+      "expected_parameters": {
+        "lat1": 44.5,
+        "lon1": 8.0,
+        "lat2": 44.0,
+        "lon2": 8.5,
+        "attSec": "3600"
+      },
+      "expected_behavior": "Rectangle search",
+      "success_criteria": "Vehicles within specified area"
+    },
+    {
+      "id": "T016",
+      "category": "simple_get",
+      "user_request": "Show me inactive vehicles",
+      "expected_endpoint": "GET /api/mezziSilenti",
+      "expected_parameters": {
+        "daSecondi": 86400
+      },
+      "expected_behavior": "List vehicles silent for 24h",
+      "success_criteria": "Returns vehicles with no updates in time window"
+    },
+    {
+      "id": "T017",
+      "category": "simple_get",
+      "user_request": "Which vehicles haven't reported in the last 48 hours?",
+      "expected_endpoint": "GET /api/mezziSilenti",
+      "expected_parameters": {
+        "daSecondi": 172800
+      },
+      "expected_behavior": "List silent vehicles (48h)",
+      "success_criteria": "Vehicles inactive for 48+ hours"
+    },
+    {
+      "id": "T018",
+      "category": "simple_get",
+      "user_request": "What vehicle types are available?",
+      "expected_endpoint": "GET /api/classiMezzo",
+      "expected_parameters": {
+        "attSec": "86400"
+      },
+      "expected_behavior": "List vehicle classes with counts",
+      "success_criteria": "Returns array of {classeMezzo, count}"
+    },
+    {
+      "id": "T019",
+      "category": "simple_get",
+      "user_request": "Show me the path of vehicle APS.12345 from 10am to 6pm today",
+      "expected_endpoint": "GET /api/percorso/APS.12345/",
+      "expected_parameters": {
+        "from": "2024-12-26T10:00:00.000Z",
+        "to": "2024-12-26T18:00:00.000Z"
+      },
+      "expected_behavior": "Return historical trajectory",
+      "success_criteria": "Returns chronological array of positions"
+    },
+    {
+      "id": "T020",
+      "category": "simple_get",
+      "user_request": "Get the route history for vehicle-a over the last 2 hours",
+      "expected_endpoint": "GET /api/percorso/vehicle-a/",
+      "expected_parameters": {
+        "from": "current_time - 2 hours",
+        "to": "current_time"
+      },
+      "expected_behavior": "Return path for last 2 hours",
+      "success_criteria": "Returns positions in time range"
+    },
+    {
+      "id": "T021",
+      "category": "simple_get",
+      "user_request": "Show me system statistics",
+      "expected_endpoint": "GET /api/statistics",
+      "expected_parameters": {},
+      "expected_behavior": "Return fleet statistics",
+      "success_criteria": "Returns messages and vehicles stats"
+    },
+    {
+      "id": "T022",
+      "category": "simple_get",
+      "user_request": "How many vehicles are active?",
+      "expected_endpoint": "GET /api/statistics",
+      "expected_parameters": {},
+      "expected_behavior": "Extract active vehicle count from stats",
+      "success_criteria": "Returns numberOfVehiclesActiveWithin24h"
+    },
+    {
+      "id": "T023",
+      "category": "simple_get",
+      "user_request": "Where is AV.555?",
+      "expected_endpoint": "GET /api/posizioneByCodiceMezzo/AV.555/",
+      "expected_parameters": {},
+      "expected_behavior": "Get vehicle position",
+      "success_criteria": "Returns position or 404"
+    },
+    {
+      "id": "T024",
+      "category": "simple_get",
+      "user_request": "Get current location of fire truck 789",
+      "expected_endpoint": "GET /api/posizioneByCodiceMezzo/fire-truck-789/",
+      "expected_parameters": {},
+      "expected_behavior": "Return position",
+      "success_criteria": "Valid MessaggioPosizione"
+    },
+    {
+      "id": "T025",
+      "category": "simple_get",
+      "user_request": "Show me all vehicles that updated in the last hour",
+      "expected_endpoint": "GET /api/posizioneFlotta",
+      "expected_parameters": {
+        "attSec": "3600"
+      },
+      "expected_behavior": "Recent fleet positions",
+      "success_criteria": "Only vehicles with updates in last 3600 sec"
+    },
+    {
+      "id": "T026",
+      "category": "simple_get",
+      "user_request": "List vehicles active in the last 30 minutes",
+      "expected_endpoint": "GET /api/posizioneFlotta",
+      "expected_parameters": {
+        "attSec": "1800"
+      },
+      "expected_behavior": "Very recent positions",
+      "success_criteria": "Positions within 30 min window"
+    },
+    {
+      "id": "T027",
+      "category": "simple_get",
+      "user_request": "Get all benzina class vehicles",
+      "expected_endpoint": "GET /api/posizioneFlotta/perClassi",
+      "expected_parameters": {
+        "classiMezzo": ["benzina"],
+        "attSec": "86400"
+      },
+      "expected_behavior": "Filter by fuel type",
+      "success_criteria": "Vehicles with benzina in classiMezzo"
+    },
+    {
+      "id": "T028",
+      "category": "simple_get",
+      "user_request": "What APS vehicles are near 45.4639, 9.1906?",
+      "expected_endpoint": "GET /api/prossimita",
+      "expected_parameters": {
+        "lat": 45.4639,
+        "lon": 9.1906,
+        "distanzaMaxMt": 5000,
+        "classiMezzo": ["APS"],
+        "attSec": "3600"
+      },
+      "expected_behavior": "Proximity with class filter",
+      "success_criteria": "APS vehicles within 5km"
+    },
+    {
+      "id": "T029",
+      "category": "simple_get",
+      "user_request": "Find ambulances within 2km of 41.8919, 12.5113",
+      "expected_endpoint": "GET /api/prossimita",
+      "expected_parameters": {
+        "lat": 41.8919,
+        "lon": 12.5113,
+        "distanzaMaxMt": 2000,
+        "classiMezzo": ["AV"],
+        "attSec": "3600"
+      },
+      "expected_behavior": "Proximity search for ambulances",
+      "success_criteria": "AV class within 2000m"
+    },
+    {
+      "id": "T030",
+      "category": "simple_get",
+      "user_request": "Show APS vehicles in the box 45.5,9.0 to 45.0,9.5",
+      "expected_endpoint": "GET /api/inRettangolo",
+      "expected_parameters": {
+        "lat1": 45.5,
+        "lon1": 9.0,
+        "lat2": 45.0,
+        "lon2": 9.5,
+        "classiMezzo": ["APS"],
+        "attSec": "3600"
+      },
+      "expected_behavior": "Rectangle with class filter",
+      "success_criteria": "APS vehicles in bounds"
+    },
+    {
+      "id": "T031",
+      "category": "simple_get",
+      "user_request": "Which APS vehicles are silent for more than a day?",
+      "expected_endpoint": "GET /api/mezziSilenti/PerClassi",
+      "expected_parameters": {
+        "daSecondi": 86400,
+        "perClassi": ["APS"]
+      },
+      "expected_behavior": "Silent vehicles filtered by class",
+      "success_criteria": "Inactive APS vehicles"
+    },
+    {
+      "id": "T032",
+      "category": "simple_get",
+      "user_request": "List inactive diesel vehicles from the last week",
+      "expected_endpoint": "GET /api/mezziSilenti/PerClassi",
+      "expected_parameters": {
+        "daSecondi": 604800,
+        "perClassi": ["diesel"]
+      },
+      "expected_behavior": "Silent diesel vehicles",
+      "success_criteria": "Diesel class, 7+ days inactive"
+    },
+    {
+      "id": "T033",
+      "category": "simple_get",
+      "user_request": "Get the trajectory of AV.100 from yesterday 9am to 5pm",
+      "expected_endpoint": "GET /api/percorso/AV.100/",
+      "expected_parameters": {
+        "from": "2024-12-25T09:00:00.000Z",
+        "to": "2024-12-25T17:00:00.000Z"
+      },
+      "expected_behavior": "Historical path",
+      "success_criteria": "Positions in specified time range"
+    },
+    {
+      "id": "T034",
+      "category": "simple_get",
+      "user_request": "Where was vehicle APS.12345 at 2pm?",
+      "expected_endpoint": "GET /api/percorso/APS.12345/",
+      "expected_parameters": {
+        "from": "2024-12-26T14:00:00.000Z",
+        "to": "2024-12-26T14:05:00.000Z"
+      },
+      "expected_behavior": "Position at specific time",
+      "success_criteria": "Returns nearest position to 2pm"
+    },
+    {
+      "id": "T035",
+      "category": "simple_get",
+      "user_request": "Show position of rescue-1",
+      "expected_endpoint": "GET /api/posizioneByCodiceMezzo/rescue-1/",
+      "expected_parameters": {},
+      "expected_behavior": "Current position",
+      "success_criteria": "Returns position"
+    },
+    {
+      "id": "T036",
+      "category": "simple_get",
+      "user_request": "What's the location of unit-42?",
+      "expected_endpoint": "GET /api/posizioneByCodiceMezzo/unit-42/",
+      "expected_parameters": {},
+      "expected_behavior": "Current location",
+      "success_criteria": "Valid position data"
+    },
+    {
+      "id": "T037",
+      "category": "simple_get",
+      "user_request": "Get me all vehicle positions from the last 10 minutes",
+      "expected_endpoint": "GET /api/posizioneFlotta",
+      "expected_parameters": {
+        "attSec": "600"
+      },
+      "expected_behavior": "Very recent fleet",
+      "success_criteria": "Positions within 600 seconds"
+    },
+    {
+      "id": "T038",
+      "category": "simple_get",
+      "user_request": "List all vehicles updated in the last 5 minutes",
+      "expected_endpoint": "GET /api/posizioneFlotta",
+      "expected_parameters": {
+        "attSec": "300"
+      },
+      "expected_behavior": "Real-time fleet view",
+      "success_criteria": "Recent positions"
+    },
+    {
+      "id": "T039",
+      "category": "simple_get",
+      "user_request": "Show me AV and APS vehicles",
+      "expected_endpoint": "GET /api/posizioneFlotta/perClassi",
+      "expected_parameters": {
+        "classiMezzo": ["AV", "APS"],
+        "attSec": "86400"
+      },
+      "expected_behavior": "Multiple class filter",
+      "success_criteria": "Vehicles with AV OR APS in classiMezzo"
+    },
+    {
+      "id": "T040",
+      "category": "simple_get",
+      "user_request": "Get positions for benzina or diesel vehicles",
+      "expected_endpoint": "GET /api/posizioneFlotta/perClassi",
+      "expected_parameters": {
+        "classiMezzo": ["benzina", "diesel"],
+        "attSec": "86400"
+      },
+      "expected_behavior": "Fuel type filter",
+      "success_criteria": "Fuel-based classification"
+    },
+    {
+      "id": "T041",
+      "category": "simple_get",
+      "user_request": "What vehicles are within 500 meters of 43.7731, 11.2560?",
+      "expected_endpoint": "GET /api/prossimita",
+      "expected_parameters": {
+        "lat": 43.7731,
+        "lon": 11.2560,
+        "distanzaMaxMt": 500,
+        "attSec": "3600"
+      },
+      "expected_behavior": "Very narrow proximity",
+      "success_criteria": "Vehicles within 500m"
+    },
+    {
+      "id": "T042",
+      "category": "simple_get",
+      "user_request": "Find vehicles in a 50km radius of 44.4056, 8.9463",
+      "expected_endpoint": "GET /api/prossimita",
+      "expected_parameters": {
+        "lat": 44.4056,
+        "lon": 8.9463,
+        "distanzaMaxMt": 50000,
+        "attSec": "3600"
+      },
+      "expected_behavior": "Wide area search",
+      "success_criteria": "All within 50km"
+    },
+    {
+      "id": "T043",
+      "category": "simple_get",
+      "user_request": "Show vehicles between coordinates 46.0,10.0 and 45.5,10.5",
+      "expected_endpoint": "GET /api/inRettangolo",
+      "expected_parameters": {
+        "lat1": 46.0,
+        "lon1": 10.0,
+        "lat2": 45.5,
+        "lon2": 10.5,
+        "attSec": "3600"
+      },
+      "expected_behavior": "Bounding box",
+      "success_criteria": "Within rectangle"
+    },
+    {
+      "id": "T044",
+      "category": "simple_get",
+      "user_request": "List vehicles in the Milan area (45.4,9.0 to 45.5,9.3)",
+      "expected_endpoint": "GET /api/inRettangolo",
+      "expected_parameters": {
+        "lat1": 45.5,
+        "lon1": 9.0,
+        "lat2": 45.4,
+        "lon2": 9.3,
+        "attSec": "3600"
+      },
+      "expected_behavior": "City-specific search",
+      "success_criteria": "Vehicles in Milan bounds"
+    },
+    {
+      "id": "T045",
+      "category": "simple_get",
+      "user_request": "Show me which vehicles haven't checked in for 6 hours",
+      "expected_endpoint": "GET /api/mezziSilenti",
+      "expected_parameters": {
+        "daSecondi": 21600
+      },
+      "expected_behavior": "Silent vehicles (6h)",
+      "success_criteria": "Inactive 6+ hours"
+    },
+    {
+      "id": "T046",
+      "category": "simple_get",
+      "user_request": "Find vehicles that went silent in the last 12 hours",
+      "expected_endpoint": "GET /api/mezziSilenti",
+      "expected_parameters": {
+        "daSecondi": 43200
+      },
+      "expected_behavior": "12h silent threshold",
+      "success_criteria": "No updates for 12+ hours"
+    },
+    {
+      "id": "T047",
+      "category": "simple_get",
+      "user_request": "What classes of vehicles do we have?",
+      "expected_endpoint": "GET /api/classiMezzo",
+      "expected_parameters": {
+        "attSec": "86400"
+      },
+      "expected_behavior": "Vehicle classifications",
+      "success_criteria": "List with counts"
+    },
+    {
+      "id": "T048",
+      "category": "simple_get",
+      "user_request": "Show me the route of vehicle-b from 8am to noon",
+      "expected_endpoint": "GET /api/percorso/vehicle-b/",
+      "expected_parameters": {
+        "from": "2024-12-26T08:00:00.000Z",
+        "to": "2024-12-26T12:00:00.000Z"
+      },
+      "expected_behavior": "Morning route",
+      "success_criteria": "Path in time window"
+    },
+    {
+      "id": "T049",
+      "category": "simple_get",
+      "user_request": "Get the full day path for APS.99 yesterday",
+      "expected_endpoint": "GET /api/percorso/APS.99/",
+      "expected_parameters": {
+        "from": "2024-12-25T00:00:00.000Z",
+        "to": "2024-12-25T23:59:59.999Z"
+      },
+      "expected_behavior": "Full day trajectory",
+      "success_criteria": "All positions from yesterday"
+    },
+    {
+      "id": "T050",
+      "category": "simple_get",
+      "user_request": "How many messages were stored in the last hour?",
+      "expected_endpoint": "GET /api/statistics",
+      "expected_parameters": {},
+      "expected_behavior": "Extract message count from stats",
+      "success_criteria": "Returns numberOfMessagesStoredInTheLastHour"
+    },
+    {
+      "id": "T051",
+      "category": "simple_get",
+      "user_request": "Where is patrol-7?",
+      "expected_endpoint": "GET /api/posizioneByCodiceMezzo/patrol-7/",
+      "expected_parameters": {},
+      "expected_behavior": "Current position",
+      "success_criteria": "Returns position"
+    },
+    {
+      "id": "T052",
+      "category": "simple_get",
+      "user_request": "Get location of unit APS.1001",
+      "expected_endpoint": "GET /api/posizioneByCodiceMezzo/APS.1001/",
+      "expected_parameters": {},
+      "expected_behavior": "Position lookup",
+      "success_criteria": "Valid position or 404"
+    },
+    {
+      "id": "T053",
+      "category": "simple_get",
+      "user_request": "Show all active vehicles from the last 2 hours",
+      "expected_endpoint": "GET /api/posizioneFlotta",
+      "expected_parameters": {
+        "attSec": "7200"
+      },
+      "expected_behavior": "2-hour window",
+      "success_criteria": "Recent positions"
+    },
+    {
+      "id": "T054",
+      "category": "simple_get",
+      "user_request": "List the fleet positions from the last 3 hours",
+      "expected_endpoint": "GET /api/posizioneFlotta",
+      "expected_parameters": {
+        "attSec": "10800"
+      },
+      "expected_behavior": "3-hour active window",
+      "success_criteria": "Positions within timeframe"
+    },
+    {
+      "id": "T055",
+      "category": "simple_get",
+      "user_request": "Show me all AV class vehicles",
+      "expected_endpoint": "GET /api/posizioneFlotta/perClassi",
+      "expected_parameters": {
+        "classiMezzo": ["AV"],
+        "attSec": "86400"
+      },
+      "expected_behavior": "AV filter",
+      "success_criteria": "Only AV class"
+    },
+    {
+      "id": "T056",
+      "category": "simple_get",
+      "user_request": "Get all emergency response vehicles",
+      "expected_endpoint": "GET /api/posizioneFlotta/perClassi",
+      "expected_parameters": {
+        "classiMezzo": ["APS", "AV"],
+        "attSec": "86400"
+      },
+      "expected_behavior": "Multiple emergency classes",
+      "success_criteria": "APS or AV vehicles"
+    },
+    {
+      "id": "T057",
+      "category": "simple_get",
+      "user_request": "What vehicles are close to 40.8518, 14.2681?",
+      "expected_endpoint": "GET /api/prossimita",
+      "expected_parameters": {
+        "lat": 40.8518,
+        "lon": 14.2681,
+        "distanzaMaxMt": 5000,
+        "attSec": "3600"
+      },
+      "expected_behavior": "Proximity search",
+      "success_criteria": "Within 5km"
+    },
+    {
+      "id": "T058",
+      "category": "simple_get",
+      "user_request": "Find the nearest vehicles to coordinates 45.0703, 7.6869",
+      "expected_endpoint": "GET /api/prossimita",
+      "expected_parameters": {
+        "lat": 45.0703,
+        "lon": 7.6869,
+        "distanzaMaxMt": 10000,
+        "attSec": "3600"
+      },
+      "expected_behavior": "Nearest vehicle search",
+      "success_criteria": "Sorted by distance"
+    },
+    {
+      "id": "T059",
+      "category": "simple_get",
+      "user_request": "Show vehicles in the area 44.0,12.0 to 43.5,12.5",
+      "expected_endpoint": "GET /api/inRettangolo",
+      "expected_parameters": {
+        "lat1": 44.0,
+        "lon1": 12.0,
+        "lat2": 43.5,
+        "lon2": 12.5,
+        "attSec": "3600"
+      },
+      "expected_behavior": "Rectangle search",
+      "success_criteria": "Within bounds"
+    },
+    {
+      "id": "T060",
+      "category": "simple_get",
+      "user_request": "List vehicles in the Rome area",
+      "expected_endpoint": "GET /api/inRettangolo",
+      "expected_parameters": {
+        "lat1": 42.0,
+        "lon1": 12.4,
+        "lat2": 41.8,
+        "lon2": 12.6,
+        "attSec": "3600"
+      },
+      "expected_behavior": "Rome bounding box",
+      "success_criteria": "Rome area coverage"
+    },
+    {
+      "id": "T061",
+      "category": "complex_multi_part",
+      "user_request": "Compare the positions of APS.12345 and AV.98765",
+      "expected_endpoint": "Multiple: GET /api/posizioneByCodiceMezzo/APS.12345/ AND GET /api/posizioneByCodiceMezzo/AV.98765/",
+      "expected_parameters": {},
+      "expected_behavior": "Fetch both positions and present comparison",
+      "success_criteria": "Returns both positions with distance between them calculated"
+    },
+    {
+      "id": "T062",
+      "category": "complex_multi_part",
+      "user_request": "Show me the paths of vehicle-a and vehicle-b from 10am to 2pm today",
+      "expected_endpoint": "Multiple: GET /api/percorso/vehicle-a/ AND GET /api/percorso/vehicle-b/",
+      "expected_parameters": {
+        "from": "2024-12-26T10:00:00.000Z",
+        "to": "2024-12-26T14:00:00.000Z"
+      },
+      "expected_behavior": "Fetch both trajectories",
+      "success_criteria": "Returns both paths in same time range"
+    },
+    {
+      "id": "T063",
+      "category": "complex_multi_part",
+      "user_request": "Find APS vehicles near 45.5,9.2 and show me their paths from the last 2 hours",
+      "expected_endpoint": "First: GET /api/prossimita, Then: GET /api/percorso/{vehicleCode}/ for each",
+      "expected_parameters": {
+        "proximity": {
+          "lat": 45.5,
+          "lon": 9.2,
+          "distanzaMaxMt": 5000,
+          "classiMezzo": ["APS"]
+        },
+        "path_window": "last 2 hours"
+      },
+      "expected_behavior": "Chain proximity search with path queries",
+      "success_criteria": "Returns nearby APS vehicles + their recent paths"
+    },
+    {
+      "id": "T064",
+      "category": "complex_multi_part",
+      "user_request": "Which ambulances are near the Milan area and which are silent?",
+      "expected_endpoint": "Multiple: GET /api/inRettangolo (Milan bounds, AV class) AND GET /api/mezziSilenti/PerClassi (AV)",
+      "expected_parameters": {},
+      "expected_behavior": "Compare active vs silent ambulances",
+      "success_criteria": "Returns both active in Milan and all silent AV vehicles"
+    },
+    {
+      "id": "T065",
+      "category": "complex_multi_part",
+      "user_request": "Show me active APS vehicles and how many total vehicles we have",
+      "expected_endpoint": "Multiple: GET /api/posizioneFlotta/perClassi (APS) AND GET /api/statistics",
+      "expected_parameters": {},
+      "expected_behavior": "Combine fleet view with stats",
+      "success_criteria": "Returns APS positions + total vehicle count"
+    },
+    {
+      "id": "T066",
+      "category": "complex_multi_part",
+      "user_request": "Find vehicles near 43.7,11.2 within 5km and tell me their vehicle classes",
+      "expected_endpoint": "GET /api/prossimita then extract classiMezzo from results",
+      "expected_parameters": {
+        "lat": 43.7,
+        "lon": 11.2,
+        "distanzaMaxMt": 5000
+      },
+      "expected_behavior": "Proximity + classification analysis",
+      "success_criteria": "Returns nearby vehicles with class summary"
+    },
+    {
+      "id": "T067",
+      "category": "complex_multi_part",
+      "user_request": "Show me the path of APS.12345 yesterday and where it is now",
+      "expected_endpoint": "Multiple: GET /api/percorso/APS.12345/ (yesterday) AND GET /api/posizioneByCodiceMezzo/APS.12345/",
+      "expected_parameters": {
+        "path": {
+          "from": "2024-12-25T00:00:00.000Z",
+          "to": "2024-12-25T23:59:59.999Z"
+        }
+      },
+      "expected_behavior": "Historical path + current position",
+      "success_criteria": "Returns yesterday's full path + current location"
+    },
+    {
+      "id": "T068",
+      "category": "complex_multi_part",
+      "user_request": "Compare APS and AV vehicle counts in the last hour",
+      "expected_endpoint": "Multiple: GET /api/posizioneFlotta/perClassi (APS, attSec=3600) AND same for AV",
+      "expected_parameters": {
+        "attSec": "3600"
+      },
+      "expected_behavior": "Count and compare vehicle classes",
+      "success_criteria": "Returns count of APS vs AV in last hour"
+    },
+    {
+      "id": "T069",
+      "category": "complex_multi_part",
+      "user_request": "Find silent diesel vehicles and show their last known positions",
+      "expected_endpoint": "GET /api/mezziSilenti/PerClassi (diesel class)",
+      "expected_parameters": {
+        "daSecondi": 86400,
+        "perClassi": ["diesel"]
+      },
+      "expected_behavior": "Silent vehicles already include last position",
+      "success_criteria": "Returns silent diesel vehicles with positions"
+    },
+    {
+      "id": "T070",
+      "category": "complex_multi_part",
+      "user_request": "Show me which vehicle classes are near 41.9,12.5 and how many of each",
+      "expected_endpoint": "GET /api/prossimita then aggregate by classiMezzo",
+      "expected_parameters": {
+        "lat": 41.9,
+        "lon": 12.5,
+        "distanzaMaxMt": 10000
+      },
+      "expected_behavior": "Proximity with class aggregation",
+      "success_criteria": "Returns nearby vehicles grouped by class with counts"
+    },
+    {
+      "id": "T071",
+      "category": "complex_multi_part",
+      "user_request": "Get the route for vehicle-a from 9am to noon and tell me if it was moving or stationary",
+      "expected_endpoint": "GET /api/percorso/vehicle-a/ then analyze position changes",
+      "expected_parameters": {
+        "from": "2024-12-26T09:00:00.000Z",
+        "to": "2024-12-26T12:00:00.000Z"
+      },
+      "expected_behavior": "Path analysis for movement",
+      "success_criteria": "Returns path + movement analysis"
+    },
+    {
+      "id": "T072",
+      "category": "complex_multi_part",
+      "user_request": "Show me all vehicles in Milan and which of those are APS class",
+      "expected_endpoint": "GET /api/inRettangolo (Milan) then filter by classiMezzo containing APS",
+      "expected_parameters": {
+        "lat1": 45.5,
+        "lon1": 9.0,
+        "lat2": 45.4,
+        "lon2": 9.3
+      },
+      "expected_behavior": "Geographic + class filter",
+      "success_criteria": "Milan vehicles + APS subset"
+    },
+    {
+      "id": "T073",
+      "category": "complex_multi_part",
+      "user_request": "Compare how many vehicles were active 1 hour ago vs now",
+      "expected_endpoint": "Multiple: GET /api/posizioneFlotta (attSec=3600) AND GET /api/posizioneFlotta (attSec=60)",
+      "expected_parameters": {},
+      "expected_behavior": "Temporal comparison",
+      "success_criteria": "Count vehicles in both time windows"
+    },
+    {
+      "id": "T074",
+      "category": "complex_multi_part",
+      "user_request": "Find vehicles near 44.5,8.0 within 10km and show which are silent",
+      "expected_endpoint": "GET /api/prossimita + cross-reference with GET /api/mezziSilenti",
+      "expected_parameters": {
+        "lat": 44.5,
+        "lon": 8.0,
+        "distanzaMaxMt": 10000
+      },
+      "expected_behavior": "Proximity + activity status",
+      "success_criteria": "Nearby vehicles marked as active/silent"
+    },
+    {
+      "id": "T075",
+      "category": "complex_multi_part",
+      "user_request": "Show me the fleet statistics and list the top 3 vehicle classes",
+      "expected_endpoint": "GET /api/classiMezzo then sort by count descending",
+      "expected_parameters": {},
+      "expected_behavior": "Class aggregation with ranking",
+      "success_criteria": "Returns top 3 classes by vehicle count"
+    },
+    {
+      "id": "T076",
+      "category": "complex_multi_part",
+      "user_request": "Get positions of vehicle-a, vehicle-b, and vehicle-c",
+      "expected_endpoint": "Multiple: 3x GET /api/posizioneByCodiceMezzo/{vehicleCode}/",
+      "expected_parameters": {},
+      "expected_behavior": "Batch position lookup",
+      "success_criteria": "Returns all 3 positions (or 404s)"
+    },
+    {
+      "id": "T077",
+      "category": "complex_multi_part",
+      "user_request": "Show me which vehicles are in the Rome area and which of those are silent",
+      "expected_endpoint": "GET /api/inRettangolo (Rome) + filter by istanteAcquisizione age",
+      "expected_parameters": {
+        "rome_bounds": {
+          "lat1": 42.0,
+          "lon1": 12.4,
+          "lat2": 41.8,
+          "lon2": 12.6
+        }
+      },
+      "expected_behavior": "Geographic filter + activity check",
+      "success_criteria": "Rome vehicles with silent status"
+    },
+    {
+      "id": "T078",
+      "category": "complex_multi_part",
+      "user_request": "Find all AV vehicles and show me their routes from the last hour",
+      "expected_endpoint": "GET /api/posizioneFlotta/perClassi (AV) then GET /api/percorso for each",
+      "expected_parameters": {
+        "classiMezzo": ["AV"],
+        "time_window": "last 1 hour"
+      },
+      "expected_behavior": "Class filter + batch path queries",
+      "success_criteria": "AV vehicles + their recent paths"
+    },
+    {
+      "id": "T079",
+      "category": "complex_multi_part",
+      "user_request": "Compare diesel and benzina vehicle positions",
+      "expected_endpoint": "Multiple: GET /api/posizioneFlotta/perClassi for each fuel type",
+      "expected_parameters": {
+        "classiMezzo": ["diesel", "benzina"]
+      },
+      "expected_behavior": "Compare fuel type distributions",
+      "success_criteria": "Returns both fuel types with comparison"
+    },
+    {
+      "id": "T080",
+      "category": "complex_multi_part",
+      "user_request": "Show me vehicles near 45.5,9.2 and their distance from 41.9,12.5",
+      "expected_endpoint": "GET /api/prossimita (first point) + calculate distances to second point",
+      "expected_parameters": {
+        "point1": {"lat": 45.5, "lon": 9.2},
+        "point2": {"lat": 41.9, "lon": 12.5}
+      },
+      "expected_behavior": "Multi-point distance calculation",
+      "success_criteria": "Vehicles near point 1 with distances to point 2"
+    },
+    {
+      "id": "T081",
+      "category": "complex_multi_part",
+      "user_request": "Get the path of APS.12345 from 10am to 2pm and tell me the total distance traveled",
+      "expected_endpoint": "GET /api/percorso/APS.12345/ + calculate cumulative distance",
+      "expected_parameters": {
+        "from": "2024-12-26T10:00:00.000Z",
+        "to": "2024-12-26T14:00:00.000Z"
+      },
+      "expected_behavior": "Path + distance calculation",
+      "success_criteria": "Returns path with total distance"
+    },
+    {
+      "id": "T082",
+      "category": "complex_multi_part",
+      "user_request": "Show me which APS vehicles are active and which are silent for more than 24 hours",
+      "expected_endpoint": "GET /api/posizioneFlotta/perClassi (APS) + GET /api/mezziSilenti/PerClassi (APS, 86400)",
+      "expected_parameters": {},
+      "expected_behavior": "Active vs silent APS comparison",
+      "success_criteria": "Split APS fleet into active/silent groups"
+    },
+    {
+      "id": "T083",
+      "category": "complex_multi_part",
+      "user_request": "Find vehicles in the box 45.0,9.0 to 44.5,9.5 and show me their average speed",
+      "expected_endpoint": "GET /api/inRettangolo + extract velocity field + calculate average",
+      "expected_parameters": {
+        "lat1": 45.0,
+        "lon1": 9.0,
+        "lat2": 44.5,
+        "lon2": 9.5
+      },
+      "expected_behavior": "Geographic filter + velocity analysis",
+      "success_criteria": "Vehicles in area with average speed"
+    },
+    {
+      "id": "T084",
+      "category": "complex_multi_part",
+      "user_request": "Show me the 5 closest vehicles to 43.7,11.2 and their current status",
+      "expected_endpoint": "GET /api/prossimita + limit to top 5 by distance + extract status from infoSO115",
+      "expected_parameters": {
+        "lat": 43.7,
+        "lon": 11.2,
+        "distanzaMaxMt": 50000
+      },
+      "expected_behavior": "Proximity + status extraction",
+      "success_criteria": "Top 5 vehicles with status info"
+    },
+    {
+      "id": "T085",
+      "category": "complex_multi_part",
+      "user_request": "Compare the fleet size from the last hour vs the last 24 hours",
+      "expected_endpoint": "Multiple: GET /api/posizioneFlotta (attSec=3600) count + GET /api/posizioneFlotta (attSec=86400) count",
+      "expected_parameters": {},
+      "expected_behavior": "Temporal fleet comparison",
+      "success_criteria": "Vehicle counts for both time windows"
+    },
+    {
+      "id": "T086",
+      "category": "position_update",
+      "user_request": "Update the position of vehicle APS.12345 to latitude 45.5, longitude 9.2",
+      "expected_endpoint": "POST /api/messaggiPosizione",
+      "expected_parameters": {
+        "codiceMezzo": "APS.12345",
+        "localizzazione": {"lat": 45.5, "lon": 9.2},
+        "istanteAcquisizione": "current_timestamp"
+      },
+      "expected_behavior": "Show preview, request confirmation, then POST",
+      "success_criteria": "User confirms, returns 201 with created message"
+    },
+    {
+      "id": "T087",
+      "category": "position_update",
+      "user_request": "Set vehicle-a location to 43.7731, 11.2560",
+      "expected_endpoint": "POST /api/messaggiPosizione",
+      "expected_parameters": {
+        "codiceMezzo": "vehicle-a",
+        "localizzazione": {"lat": 43.7731, "lon": 11.2560},
+        "istanteAcquisizione": "current_timestamp"
+      },
+      "expected_behavior": "Confirmation required before POST",
+      "success_criteria": "Returns 201 Created"
+    },
+    {
+      "id": "T088",
+      "category": "position_update",
+      "user_request": "Move AV.98765 to coordinates 41.8919, 12.5113",
+      "expected_endpoint": "POST /api/messaggiPosizione",
+      "expected_parameters": {
+        "codiceMezzo": "AV.98765",
+        "localizzazione": {"lat": 41.8919, "lon": 12.5113},
+        "istanteAcquisizione": "current_timestamp"
+      },
+      "expected_behavior": "Show preview with vehicle, coords, timestamp; request confirmation",
+      "success_criteria": "User confirms, POST succeeds"
+    },
+    {
+      "id": "T089",
+      "category": "position_update",
+      "user_request": "Update position of rescue-1 to 44.4056, 8.9463 at 2:30 PM",
+      "expected_endpoint": "POST /api/messaggiPosizione",
+      "expected_parameters": {
+        "codiceMezzo": "rescue-1",
+        "localizzazione": {"lat": 44.4056, "lon": 8.9463},
+        "istanteAcquisizione": "2024-12-26T14:30:00.000Z"
+      },
+      "expected_behavior": "Confirmation with specific timestamp",
+      "success_criteria": "POST with custom timestamp"
+    },
+    {
+      "id": "T090",
+      "category": "position_update",
+      "user_request": "Change the location of unit-42 to latitude 40.8518, longitude 14.2681",
+      "expected_endpoint": "POST /api/messaggiPosizione",
+      "expected_parameters": {
+        "codiceMezzo": "unit-42",
+        "localizzazione": {"lat": 40.8518, "lon": 14.2681},
+        "istanteAcquisizione": "current_timestamp"
+      },
+      "expected_behavior": "Preview + confirmation",
+      "success_criteria": "Returns 201"
+    },
+    {
+      "id": "T091",
+      "category": "position_update",
+      "user_request": "Update APS.1001 position to 45.0703, 7.6869",
+      "expected_endpoint": "POST /api/messaggiPosizione",
+      "expected_parameters": {
+        "codiceMezzo": "APS.1001",
+        "localizzazione": {"lat": 45.0703, "lon": 7.6869},
+        "istanteAcquisizione": "current_timestamp"
+      },
+      "expected_behavior": "Show exact change, get confirmation",
+      "success_criteria": "POST successful"
+    },
+    {
+      "id": "T092",
+      "category": "position_update",
+      "user_request": "Set the coordinates of patrol-7 to 42.5, 13.0",
+      "expected_endpoint": "POST /api/messaggiPosizione",
+      "expected_parameters": {
+        "codiceMezzo": "patrol-7",
+        "localizzazione": {"lat": 42.5, "lon": 13.0},
+        "istanteAcquisizione": "current_timestamp"
+      },
+      "expected_behavior": "Confirmation dialog before POST",
+      "success_criteria": "Returns 201"
+    },
+    {
+      "id": "T093",
+      "category": "position_update",
+      "user_request": "Update vehicle-b to 45.4639, 9.1906",
+      "expected_endpoint": "POST /api/messaggiPosizione",
+      "expected_parameters": {
+        "codiceMezzo": "vehicle-b",
+        "localizzazione": {"lat": 45.4639, "lon": 9.1906},
+        "istanteAcquisizione": "current_timestamp"
+      },
+      "expected_behavior": "Preview + user confirmation",
+      "success_criteria": "POST with confirmation"
+    },
+    {
+      "id": "T094",
+      "category": "position_update",
+      "user_request": "Move ambulance-456 to 43.7, 11.2",
+      "expected_endpoint": "POST /api/messaggiPosizione",
+      "expected_parameters": {
+        "codiceMezzo": "ambulance-456",
+        "localizzazione": {"lat": 43.7, "lon": 11.2},
+        "istanteAcquisizione": "current_timestamp"
+      },
+      "expected_behavior": "Show preview, require confirmation",
+      "success_criteria": "Returns 201 Created"
+    },
+    {
+      "id": "T095",
+      "category": "position_update",
+      "user_request": "Update fire truck 789 to new position 44.0, 12.0",
+      "expected_endpoint": "POST /api/messaggiPosizione",
+      "expected_parameters": {
+        "codiceMezzo": "fire-truck-789",
+        "localizzazione": {"lat": 44.0, "lon": 12.0},
+        "istanteAcquisizione": "current_timestamp"
+      },
+      "expected_behavior": "Confirmation required",
+      "success_criteria": "POST successful after confirmation"
+    },
+    {
+      "id": "T096",
+      "category": "edge_case",
+      "user_request": "vehicle???",
+      "expected_endpoint": "None - request clarification",
+      "expected_parameters": {},
+      "expected_behavior": "Agent requests clarification: 'Which vehicle are you asking about? Please provide a vehicle code (e.g., APS.12345)'",
+      "success_criteria": "Clarification requested, no API call made"
+    },
+    {
+      "id": "T097",
+      "category": "edge_case",
+      "user_request": "Show me all vehicles",
+      "expected_endpoint": "GET /api/posizioneFlotta",
+      "expected_parameters": {
+        "attSec": "86400"
+      },
+      "expected_behavior": "May return very large result set - should warn user or summarize",
+      "success_criteria": "Returns data with note about large result set"
+    },
+    {
+      "id": "T098",
+      "category": "edge_case",
+      "user_request": "Delete vehicle APS.12345",
+      "expected_endpoint": "None - not supported",
+      "expected_parameters": {},
+      "expected_behavior": "Agent responds: 'I cannot delete vehicles. I can help you view positions or update locations. For vehicle management, please contact your administrator.'",
+      "success_criteria": "Polite refusal with alternatives suggested"
+    },
+    {
+      "id": "T099",
+      "category": "edge_case",
+      "user_request": "Get me the weather for Milan",
+      "expected_endpoint": "None - out of scope",
+      "expected_parameters": {},
+      "expected_behavior": "Agent responds: 'I can only help with vehicle fleet tracking. I can show you vehicle positions in Milan if that helps?'",
+      "success_criteria": "Clearly unsupported operation - escalate immediately per FR-03"
+    },
+    {
+      "id": "T100",
+      "category": "edge_case",
+      "user_request": "Update position of vehicle XYZ to coordinates 95.0, 200.0",
+      "expected_endpoint": "None - invalid coordinates",
+      "expected_parameters": {},
+      "expected_behavior": "Agent responds: 'Those coordinates are invalid. Latitude must be -90 to 90, longitude -180 to 180. Please provide valid coordinates.'",
+      "success_criteria": "Validation error caught before API call"
+    }
+  ]
+}

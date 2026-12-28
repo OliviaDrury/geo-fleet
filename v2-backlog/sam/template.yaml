@@ -1,0 +1,736 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: VVFGeoFleet AgentCore Wrapper Infrastructure
+
+# Global configuration shared across all Lambda functions
+Globals:
+  Function:
+    Timeout: 30
+    MemorySize: !If [IsProduction, 512, 128]  # Cost-optimized: 128MB for dev/staging, 512MB for prod
+    Runtime: nodejs20.x
+    Architectures:
+      - arm64  # Graviton2 for cost savings
+    Environment:
+      Variables:
+        NODE_ENV: !Ref Environment
+        AWS_ACCOUNT_ID: !Ref AWS::AccountId
+        REGION: !Ref AWS::Region
+        LOG_LEVEL: !Ref LogLevel
+    Tracing: !If [IsProduction, Active, PassThrough]  # X-Ray only in production for cost savings
+    Tags:
+      Project: VVFGeoFleet-AgentCore
+      Environment: !Ref Environment
+      ManagedBy: SAM
+
+# Parameters for environment-specific configuration
+Parameters:
+  Environment:
+    Type: String
+    Default: dev
+    AllowedValues:
+      - dev
+      - staging
+      - production
+    Description: Deployment environment
+  
+  LogLevel:
+    Type: String
+    Default: INFO
+    AllowedValues:
+      - DEBUG
+      - INFO
+      - WARN
+      - ERROR
+    Description: Logging verbosity
+  
+  LegacyAPIEndpoint:
+    Type: String
+    Description: Base URL for the legacy VVFGeoFleet API
+    Default: https://api.vvfgeofleet.example.com
+  
+  CognitoUserPoolId:
+    Type: String
+    Description: Existing Cognito User Pool ID (leave empty to create new)
+    Default: ''
+  
+  AllowedOrigins:
+    Type: String
+    Description: Comma-separated list of allowed CORS origins
+    Default: 'http://localhost:3000'
+  
+  NotificationEmail:
+    Type: String
+    Description: Email address for handoff notifications
+    Default: olivia-dru@example.com
+  
+  AuditLogRetentionDays:
+    Type: Number
+    Description: Audit log retention for position updates (7 years = 2555 days for prod, 30 days for test)
+    Default: 30
+  
+  SessionLogRetentionDays:
+    Type: Number
+    Description: Session and general log retention (1 day for dev, 7 for staging, 90 for prod)
+    Default: 1
+
+# Conditional resource creation
+Conditions:
+  IsProduction: !Equals [!Ref Environment, production]
+  CreateCognitoUserPool: !Equals [!Ref CognitoUserPoolId, '']
+
+Resources:
+  # ========================================
+  # DynamoDB Tables
+  # ========================================
+  
+  # Session State Table
+  AgentSessionsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub '${Environment}-AgentSessions'
+      BillingMode: PAY_PER_REQUEST  # Cost-optimized: no provisioned capacity
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+        - AttributeName: SK
+          AttributeType: S
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+        - AttributeName: SK
+          KeyType: RANGE
+      TimeToLiveSpecification:
+        Enabled: true
+        AttributeName: ttl
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: !If [IsProduction, true, false]
+      SSESpecification:
+        SSEEnabled: true
+      Tags:
+        - Key: Project
+          Value: VVFGeoFleet-AgentCore
+        - Key: Environment
+          Value: !Ref Environment
+  
+  # Rate Limits Table
+  RateLimitsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub '${Environment}-RateLimits'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+        - AttributeName: SK
+          AttributeType: S
+        - AttributeName: date
+          AttributeType: S
+        - AttributeName: api_calls_today
+          AttributeType: N
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+        - AttributeName: SK
+          KeyType: RANGE
+      TimeToLiveSpecification:
+        Enabled: true
+        AttributeName: ttl
+      GlobalSecondaryIndexes:
+        - IndexName: DailyUsageIndex
+          KeySchema:
+            - AttributeName: date
+              KeyType: HASH
+            - AttributeName: api_calls_today
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: !If [IsProduction, true, false]
+      SSESpecification:
+        SSEEnabled: true
+      Tags:
+        - Key: Project
+          Value: VVFGeoFleet-AgentCore
+        - Key: Environment
+          Value: !Ref Environment
+  
+  # Audit Log Table
+  AuditLogTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub '${Environment}-AuditLog'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+        - AttributeName: SK
+          AttributeType: S
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+        - AttributeName: SK
+          KeyType: RANGE
+      TimeToLiveSpecification:
+        Enabled: true
+        AttributeName: ttl
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true  # Always enabled for audit compliance
+      SSESpecification:
+        SSEEnabled: true
+      StreamSpecification:
+        StreamViewType: NEW_AND_OLD_IMAGES
+      Tags:
+        - Key: Project
+          Value: VVFGeoFleet-AgentCore
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Compliance
+          Value: AuditTrail
+  
+  # Idempotency Keys Table
+  IdempotencyKeysTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub '${Environment}-IdempotencyKeys'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+      TimeToLiveSpecification:
+        Enabled: true
+        AttributeName: ttl
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: !If [IsProduction, true, false]
+      SSESpecification:
+        SSEEnabled: true
+      Tags:
+        - Key: Project
+          Value: VVFGeoFleet-AgentCore
+        - Key: Environment
+          Value: !Ref Environment
+  
+  # Handoff Table
+  HandoffTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub '${Environment}-HandoffTable'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+        - AttributeName: SK
+          AttributeType: S
+        - AttributeName: status
+          AttributeType: S
+        - AttributeName: escalation_time
+          AttributeType: S
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+        - AttributeName: SK
+          KeyType: RANGE
+      GlobalSecondaryIndexes:
+        - IndexName: StatusIndex
+          KeySchema:
+            - AttributeName: status
+              KeyType: HASH
+            - AttributeName: escalation_time
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+      TimeToLiveSpecification:
+        Enabled: true
+        AttributeName: ttl
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: !If [IsProduction, true, false]
+      SSESpecification:
+        SSEEnabled: true
+      Tags:
+        - Key: Project
+          Value: VVFGeoFleet-AgentCore
+        - Key: Environment
+          Value: !Ref Environment
+  
+  # ========================================
+  # SQS Queues
+  # ========================================
+  
+  # Handoff Queue (FIFO)
+  HandoffQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub '${Environment}-AgentHandoffQueue.fifo'
+      FifoQueue: true
+      ContentBasedDeduplication: true
+      MessageRetentionPeriod: 1209600  # 14 days
+      VisibilityTimeout: 300  # 5 minutes
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt HandoffDLQ.Arn
+        maxReceiveCount: 3
+      KmsMasterKeyId: alias/aws/sqs
+      Tags:
+        - Key: Project
+          Value: VVFGeoFleet-AgentCore
+        - Key: Environment
+          Value: !Ref Environment
+  
+  # Handoff Dead Letter Queue
+  HandoffDLQ:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub '${Environment}-AgentHandoffQueue-DLQ.fifo'
+      FifoQueue: true
+      MessageRetentionPeriod: 1209600  # 14 days
+      KmsMasterKeyId: alias/aws/sqs
+      Tags:
+        - Key: Project
+          Value: VVFGeoFleet-AgentCore
+        - Key: Environment
+          Value: !Ref Environment
+  
+  # ========================================
+  # SNS Topics
+  # ========================================
+  
+  # User Notifications Topic
+  UserNotificationTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub '${Environment}-UserNotifications'
+      DisplayName: VVFGeoFleet User Notifications
+      KmsMasterKeyId: alias/aws/sns
+      Tags:
+        - Key: Project
+          Value: VVFGeoFleet-AgentCore
+        - Key: Environment
+          Value: !Ref Environment
+  
+  # Fleet Manager Notifications Topic
+  FleetManagerTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub '${Environment}-FleetManagerNotifications'
+      DisplayName: VVFGeoFleet Fleet Manager Alerts
+      KmsMasterKeyId: alias/aws/sns
+      Tags:
+        - Key: Project
+          Value: VVFGeoFleet-AgentCore
+        - Key: Environment
+          Value: !Ref Environment
+  
+  # Email subscription for fleet manager
+  FleetManagerEmailSubscription:
+    Type: AWS::SNS::Subscription
+    Properties:
+      Protocol: email
+      TopicArn: !Ref FleetManagerTopic
+      Endpoint: !Ref NotificationEmail
+  
+  # ========================================
+  # Cognito User Pool (Optional)
+  # ========================================
+  
+  UserPool:
+    Type: AWS::Cognito::UserPool
+    Condition: CreateCognitoUserPool
+    Properties:
+      UserPoolName: !Sub '${Environment}-VVFGeoFleet-Users'
+      AutoVerifiedAttributes:
+        - email
+      UsernameAttributes:
+        - email
+      Schema:
+        - Name: email
+          Required: true
+          Mutable: false
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 12
+          RequireUppercase: true
+          RequireLowercase: true
+          RequireNumbers: true
+          RequireSymbols: true
+      MfaConfiguration: OPTIONAL
+      UserAttributeUpdateSettings:
+        AttributesRequireVerificationBeforeUpdate:
+          - email
+      AccountRecoverySetting:
+        RecoveryMechanisms:
+          - Name: verified_email
+            Priority: 1
+      UserPoolTags:
+        Project: VVFGeoFleet-AgentCore
+        Environment: !Ref Environment
+  
+  # User Pool Client
+  UserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Condition: CreateCognitoUserPool
+    Properties:
+      ClientName: !Sub '${Environment}-VVFGeoFleet-WebClient'
+      UserPoolId: !Ref UserPool
+      GenerateSecret: false
+      ExplicitAuthFlows:
+        - ALLOW_USER_SRP_AUTH
+        - ALLOW_REFRESH_TOKEN_AUTH
+      PreventUserExistenceErrors: ENABLED
+      AccessTokenValidity: 1  # 1 hour
+      IdTokenValidity: 1  # 1 hour
+      RefreshTokenValidity: 30  # 30 days
+      TokenValidityUnits:
+        AccessToken: hours
+        IdToken: hours
+        RefreshToken: days
+  
+  # User Groups
+  FleetReadersGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Condition: CreateCognitoUserPool
+    Properties:
+      GroupName: fleet_readers
+      Description: Users with read-only access to fleet data
+      UserPoolId: !Ref UserPool
+  
+  PositionUpdatersGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Condition: CreateCognitoUserPool
+    Properties:
+      GroupName: position_updaters
+      Description: Users authorized to update vehicle positions
+      UserPoolId: !Ref UserPool
+  
+  FleetManagersGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Condition: CreateCognitoUserPool
+    Properties:
+      GroupName: fleet_managers
+      Description: Fleet managers with full access including handoff management
+      UserPoolId: !Ref UserPool
+  
+  # ========================================
+  # Lambda Functions (Stubs - to be implemented)
+  # ========================================
+  
+  # Authorization Lambda
+  AuthorizationFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${Environment}-AgentCore-Authorization'
+      CodeUri: functions/authorization/
+      Handler: index.handler
+      Description: Validates JWT tokens and injects user context
+      Environment:
+        Variables:
+          USER_POOL_ID: !If [CreateCognitoUserPool, !Ref UserPool, !Ref CognitoUserPoolId]
+          USER_POOL_CLIENT_ID: !If [CreateCognitoUserPool, !Ref UserPoolClient, '']
+      Policies:
+        - Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Action:
+                - cognito-idp:GetUser
+                - cognito-idp:AdminGetUser
+                - cognito-idp:ListUsers
+              Resource: !If 
+                - CreateCognitoUserPool
+                - !GetAtt UserPool.Arn
+                - !Sub 'arn:aws:cognito-idp:${AWS::Region}:${AWS::AccountId}:userpool/${CognitoUserPoolId}'
+      Tags:
+        Component: Authorization
+  
+  # Action Group Lambda
+  ActionGroupFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${Environment}-AgentCore-ActionGroup'
+      CodeUri: functions/action-group/
+      Handler: index.handler
+      Description: Executes API calls and enforces rate limits
+      Timeout: 60  # Longer timeout for API calls
+      # MemorySize inherited from Globals (128MB dev/staging, 512MB prod)
+      Environment:
+        Variables:
+          LEGACY_API_ENDPOINT: !Ref LegacyAPIEndpoint
+          SESSIONS_TABLE: !Ref AgentSessionsTable
+          RATE_LIMITS_TABLE: !Ref RateLimitsTable
+          AUDIT_LOG_TABLE: !Ref AuditLogTable
+          IDEMPOTENCY_TABLE: !Ref IdempotencyKeysTable
+          HANDOFF_QUEUE_URL: !Ref HandoffQueue
+          HANDOFF_TABLE: !Ref HandoffTable
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref AgentSessionsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref RateLimitsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref AuditLogTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref IdempotencyKeysTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref HandoffTable
+        - SQSSendMessagePolicy:
+            QueueName: !GetAtt HandoffQueue.QueueName
+        - Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Action:
+                - bedrock:InvokeAgent
+                - bedrock:InvokeModel
+              Resource: '*'
+      Tags:
+        Component: ActionGroup
+  
+  # Handoff Processor Lambda
+  HandoffProcessorFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${Environment}-AgentCore-HandoffProcessor'
+      CodeUri: functions/handoff-processor/
+      Handler: index.handler
+      Description: Processes handoff queue and sends notifications
+      Environment:
+        Variables:
+          HANDOFF_TABLE: !Ref HandoffTable
+          USER_NOTIFICATION_TOPIC: !Ref UserNotificationTopic
+          FLEET_MANAGER_TOPIC: !Ref FleetManagerTopic
+      Events:
+        HandoffQueueEvent:
+          Type: SQS
+          Properties:
+            Queue: !GetAtt HandoffQueue.Arn
+            BatchSize: 10
+            MaximumBatchingWindowInSeconds: 5
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref HandoffTable
+        - SNSPublishMessagePolicy:
+            TopicName: !GetAtt UserNotificationTopic.TopicName
+        - SNSPublishMessagePolicy:
+            TopicName: !GetAtt FleetManagerTopic.TopicName
+        - SQSPollerPolicy:
+            QueueName: !GetAtt HandoffQueue.QueueName
+      Tags:
+        Component: HandoffProcessor
+  
+  # ========================================
+  # API Gateway
+  # ========================================
+  
+  AgentApi:
+    Type: AWS::Serverless::Api
+    Properties:
+      Name: !Sub '${Environment}-AgentCore-API'
+      StageName: !Ref Environment
+      TracingEnabled: !If [IsProduction, true, false]  # X-Ray only in production for cost savings
+      Cors:
+        AllowOrigins:
+          - !Ref AllowedOrigins
+        AllowMethods:
+          - GET
+          - POST
+          - OPTIONS
+        AllowHeaders:
+          - Content-Type
+          - Authorization
+          - X-Request-Id
+      Auth:
+        DefaultAuthorizer: CognitoAuthorizer
+        Authorizers:
+          CognitoAuthorizer:
+            UserPoolArn: !If 
+              - CreateCognitoUserPool
+              - !GetAtt UserPool.Arn
+              - !Sub 'arn:aws:cognito-idp:${AWS::Region}:${AWS::AccountId}:userpool/${CognitoUserPoolId}'
+      Tags:
+        Component: API
+  
+  # ========================================
+  # CloudWatch Log Groups
+  # ========================================
+  
+  AuthorizationLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${Environment}-AgentCore-Authorization'
+      RetentionInDays: !Ref SessionLogRetentionDays
+      # KMS encryption removed for cost savings - AWS-managed encryption still active
+  
+  ActionGroupLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${Environment}-AgentCore-ActionGroup'
+      RetentionInDays: !Ref SessionLogRetentionDays
+      # KMS encryption removed for cost savings - AWS-managed encryption still active
+  
+  HandoffProcessorLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${Environment}-AgentCore-HandoffProcessor'
+      RetentionInDays: !Ref SessionLogRetentionDays
+      # KMS encryption removed for cost savings - AWS-managed encryption still active
+  
+  ApiGatewayLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/apigateway/${Environment}-AgentCore-API'
+      RetentionInDays: !Ref SessionLogRetentionDays
+      # KMS encryption removed for cost savings - AWS-managed encryption still active
+  
+  # ========================================
+  # KMS Keys (Disabled for cost savings in test environment)
+  # ========================================
+  # Note: CloudWatch Logs still encrypted with AWS-managed keys
+  # Custom KMS key adds $1/month base cost + per-API-call charges
+  # Uncomment below for production deployment requiring custom key management
+  
+  # LogsKMSKey:
+  #   Type: AWS::KMS::Key
+  #   Condition: IsProduction
+  #   Properties:
+  #     Description: KMS key for encrypting CloudWatch Logs
+  #     KeyPolicy:
+  #       Version: '2012-10-17'
+  #       Statement:
+  #         - Sid: Enable IAM User Permissions
+  #           Effect: Allow
+  #           Principal:
+  #             AWS: !Sub 'arn:aws:iam::${AWS::AccountId}:root'
+  #           Action: 'kms:*'
+  #           Resource: '*'
+  #         - Sid: Allow CloudWatch Logs
+  #           Effect: Allow
+  #           Principal:
+  #             Service: !Sub 'logs.${AWS::Region}.amazonaws.com'
+  #           Action:
+  #             - 'kms:Encrypt'
+  #             - 'kms:Decrypt'
+  #             - 'kms:ReEncrypt*'
+  #             - 'kms:GenerateDataKey*'
+  #             - 'kms:CreateGrant'
+  #             - 'kms:DescribeKey'
+  #           Resource: '*'
+  #           Condition:
+  #             ArnLike:
+  #               'kms:EncryptionContext:aws:logs:arn': !Sub 'arn:aws:logs:${AWS::Region}:${AWS::AccountId}:*'
+  #     Tags:
+  #       - Key: Project
+  #         Value: VVFGeoFleet-AgentCore
+  #       - Key: Environment
+  #         Value: !Ref Environment
+
+  # LogsKMSKeyAlias:
+  #   Type: AWS::KMS::Alias
+  #   Condition: IsProduction
+  #   Properties:
+  #     AliasName: !Sub 'alias/${Environment}-agentcore-logs'
+  #     TargetKeyId: !Ref LogsKMSKey
+
+# ========================================
+# Outputs
+# ========================================
+
+Outputs:
+  # DynamoDB Tables
+  SessionsTableName:
+    Description: AgentSessions DynamoDB table name
+    Value: !Ref AgentSessionsTable
+    Export:
+      Name: !Sub '${Environment}-SessionsTable'
+  
+  RateLimitsTableName:
+    Description: RateLimits DynamoDB table name
+    Value: !Ref RateLimitsTable
+    Export:
+      Name: !Sub '${Environment}-RateLimitsTable'
+  
+  AuditLogTableName:
+    Description: AuditLog DynamoDB table name
+    Value: !Ref AuditLogTable
+    Export:
+      Name: !Sub '${Environment}-AuditLogTable'
+  
+  IdempotencyTableName:
+    Description: IdempotencyKeys DynamoDB table name
+    Value: !Ref IdempotencyKeysTable
+    Export:
+      Name: !Sub '${Environment}-IdempotencyTable'
+  
+  HandoffTableName:
+    Description: HandoffTable DynamoDB table name
+    Value: !Ref HandoffTable
+    Export:
+      Name: !Sub '${Environment}-HandoffTable'
+  
+  # Queues
+  HandoffQueueUrl:
+    Description: Handoff SQS queue URL
+    Value: !Ref HandoffQueue
+    Export:
+      Name: !Sub '${Environment}-HandoffQueueUrl'
+  
+  HandoffQueueArn:
+    Description: Handoff SQS queue ARN
+    Value: !GetAtt HandoffQueue.Arn
+    Export:
+      Name: !Sub '${Environment}-HandoffQueueArn'
+  
+  # SNS Topics
+  UserNotificationTopicArn:
+    Description: User notification SNS topic ARN
+    Value: !Ref UserNotificationTopic
+    Export:
+      Name: !Sub '${Environment}-UserNotificationTopic'
+  
+  FleetManagerTopicArn:
+    Description: Fleet manager notification SNS topic ARN
+    Value: !Ref FleetManagerTopic
+    Export:
+      Name: !Sub '${Environment}-FleetManagerTopic'
+  
+  # Cognito
+  UserPoolId:
+    Description: Cognito User Pool ID
+    Value: !If [CreateCognitoUserPool, !Ref UserPool, !Ref CognitoUserPoolId]
+    Export:
+      Name: !Sub '${Environment}-UserPoolId'
+  
+  UserPoolClientId:
+    Description: Cognito User Pool Client ID
+    Value: !If [CreateCognitoUserPool, !Ref UserPoolClient, 'N/A']
+    Export:
+      Name: !Sub '${Environment}-UserPoolClientId'
+  
+  # Lambda Functions
+  AuthorizationFunctionArn:
+    Description: Authorization Lambda function ARN
+    Value: !GetAtt AuthorizationFunction.Arn
+    Export:
+      Name: !Sub '${Environment}-AuthorizationFunctionArn'
+  
+  ActionGroupFunctionArn:
+    Description: Action Group Lambda function ARN
+    Value: !GetAtt ActionGroupFunction.Arn
+    Export:
+      Name: !Sub '${Environment}-ActionGroupFunctionArn'
+  
+  HandoffProcessorFunctionArn:
+    Description: Handoff Processor Lambda function ARN
+    Value: !GetAtt HandoffProcessorFunction.Arn
+    Export:
+      Name: !Sub '${Environment}-HandoffProcessorFunctionArn'
+  
+  # API Gateway
+  ApiUrl:
+    Description: API Gateway endpoint URL
+    Value: !Sub 'https://${AgentApi}.execute-api.${AWS::Region}.amazonaws.com/${Environment}/'
+    Export:
+      Name: !Sub '${Environment}-ApiUrl'
+  
+  ApiId:
+    Description: API Gateway ID
+    Value: !Ref AgentApi
+    Export:
+      Name: !Sub '${Environment}-ApiId'

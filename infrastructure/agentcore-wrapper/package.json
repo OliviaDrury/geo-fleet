@@ -1,0 +1,63 @@
+{
+  "name": "vvfgeofleet-agentcore-wrapper",
+  "version": "1.0.0",
+  "description": "AWS SAM project for VVFGeoFleet AgentCore Wrapper - Natural language interface to vehicle tracking API",
+  "private": true,
+  "scripts": {
+    "build": "npm run build:authorizer && npm run build:action-group && npm run build:handoff-processor",
+    "build:authorizer": "cd functions/authorizer && npm run build",
+    "build:action-group": "cd functions/action-group && npm run build",
+    "build:handoff-processor": "cd functions/handoff-processor && npm run build",
+    "test": "npm run test:authorizer && npm run test:action-group && npm run test:handoff-processor",
+    "test:authorizer": "cd functions/authorizer && npm test",
+    "test:action-group": "cd functions/action-group && npm test",
+    "test:handoff-processor": "cd functions/handoff-processor && npm test",
+    "lint": "eslint 'functions/**/*.ts'",
+    "lint:fix": "eslint 'functions/**/*.ts' --fix",
+    "clean": "rm -rf functions/*/dist functions/*/node_modules .aws-sam",
+    "validate": "sam validate --lint",
+    "deploy:dev": "sam build && sam deploy --config-env dev",
+    "deploy:staging": "sam build && sam deploy --config-env staging",
+    "deploy:production": "sam build && sam deploy --config-env production",
+    "logs:authorizer": "sam logs -n AuthorizerFunction --stack-name vvfgeofleet-agentcore-wrapper-dev --tail",
+    "logs:action-group": "sam logs -n ActionGroupFunction --stack-name vvfgeofleet-agentcore-wrapper-dev --tail",
+    "logs:handoff": "sam logs -n HandoffProcessorFunction --stack-name vvfgeofleet-agentcore-wrapper-dev --tail"
+  },
+  "keywords": [
+    "aws",
+    "sam",
+    "lambda",
+    "typescript",
+    "bedrock",
+    "agentcore",
+    "vvfgeofleet"
+  ],
+  "author": "VVFGeoFleet Team",
+  "license": "AGPL-3.0",
+  "devDependencies": {
+    "@types/aws-lambda": "^8.10.145",
+    "@types/jest": "^29.5.12",
+    "@types/node": "^20.11.19",
+    "@typescript-eslint/eslint-plugin": "^7.0.1",
+    "@typescript-eslint/parser": "^7.0.1",
+    "eslint": "^8.56.0",
+    "jest": "^29.7.0",
+    "ts-jest": "^29.1.2",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.3.3"
+  },
+  "dependencies": {
+    "@aws-sdk/client-dynamodb": "^3.515.0",
+    "@aws-sdk/client-sqs": "^3.515.0",
+    "@aws-sdk/client-sns": "^3.515.0",
+    "@aws-sdk/client-cognito-identity-provider": "^3.515.0",
+    "@aws-sdk/client-bedrock-agent-runtime": "^3.515.0",
+    "@aws-sdk/lib-dynamodb": "^3.515.0",
+    "@aws-sdk/util-dynamodb": "^3.515.0",
+    "axios": "^1.6.7"
+  },
+  "engines": {
+    "node": ">=18.0.0",
+    "npm": ">=9.0.0"
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "name": "action-group-function",
+  "version": "1.0.0",
+  "description": "Action Group Lambda for VVFGeoFleet AgentCore - executes API calls",
+  "main": "index.js",
+  "scripts": {
+    "test": "jest"
+  },
+  "keywords": ["aws", "lambda", "bedrock", "agent", "action-group"],
+  "author": "VVFGeoFleet Team",
+  "license": "AGPL-3.0",
+  "dependencies": {
+    "@aws-sdk/client-dynamodb": "^3.651.1",
+    "@aws-sdk/lib-dynamodb": "^3.651.1",
+    "@aws-sdk/client-sqs": "^3.651.1",
+    "axios": "^1.7.7",
+    "uuid": "^10.0.0"
+  },
+  "devDependencies": {
+    "jest": "^29.7.0"
+  }
+}

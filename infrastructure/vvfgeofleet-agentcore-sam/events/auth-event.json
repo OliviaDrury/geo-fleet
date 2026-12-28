@@ -1,0 +1,19 @@
+{
+  "type": "TOKEN",
+  "authorizationToken": "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ0ZXN0LXVzZXItaWQiLCJlbWFpbCI6InRlc3RAdmZlb2ZsZWV0LmV4YW1wbGUuY29tIiwiY29nbml0bzpncm91cHMiOlsiZmxlZXRfcmVhZGVycyJdLCJpYXQiOjE3MzUyMzQ1Njd9.fake-signature",
+  "methodArn": "arn:aws:execute-api:ca-central-1:887826233682:abcdef123456/dev/GET/chat",
+  "requestContext": {
+    "accountId": "887826233682",
+    "apiId": "abcdef123456",
+    "protocol": "HTTP/1.1",
+    "httpMethod": "GET",
+    "path": "/chat",
+    "stage": "dev",
+    "requestId": "test-request-id",
+    "requestTimeEpoch": 1735234567000,
+    "identity": {
+      "sourceIp": "203.0.113.42",
+      "userAgent": "Mozilla/5.0"
+    }
+  }
+}

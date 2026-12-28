@@ -1,0 +1,91 @@
+version = 0.1
+
+[default]
+[default.global.parameters]
+stack_name = "vvfgeofleet-agentcore"
+
+[default.build.parameters]
+cached = true
+parallel = true
+
+[default.validate.parameters]
+lint = true
+
+[default.deploy.parameters]
+capabilities = "CAPABILITY_IAM"
+confirm_changeset = true
+resolve_s3 = true
+region = "ca-central-1"
+
+[default.package.parameters]
+resolve_s3 = true
+
+[default.sync.parameters]
+watch = true
+
+[default.local_start_api.parameters]
+warm_containers = "EAGER"
+
+[default.local_start_lambda.parameters]
+warm_containers = "EAGER"
+
+# ========================================
+# Development Environment
+# ========================================
+[dev]
+[dev.global.parameters]
+stack_name = "dev-vvfgeofleet-agentcore"
+
+[dev.deploy.parameters]
+capabilities = "CAPABILITY_IAM"
+confirm_changeset = false
+resolve_s3 = true
+region = "ca-central-1"
+s3_prefix = "dev-vvfgeofleet-agentcore"
+parameter_overrides = [
+    "Environment=dev",
+    "LogLevel=DEBUG",
+    "LegacyAPIEndpoint=https://test-api.vvfgeofleet.example.com",
+    "AllowedOrigins=*"
+]
+
+# ========================================
+# Staging Environment
+# ========================================
+[staging]
+[staging.global.parameters]
+stack_name = "staging-vvfgeofleet-agentcore"
+
+[staging.deploy.parameters]
+capabilities = "CAPABILITY_IAM"
+confirm_changeset = true
+resolve_s3 = true
+region = "ca-central-1"
+s3_prefix = "staging-vvfgeofleet-agentcore"
+parameter_overrides = [
+    "Environment=staging",
+    "LogLevel=INFO",
+    "LegacyAPIEndpoint=https://staging-api.vvfgeofleet.example.com",
+    "AllowedOrigins=https://staging.vvfgeofleet.example.com"
+]
+
+# ========================================
+# Production Environment
+# ========================================
+[production]
+[production.global.parameters]
+stack_name = "prod-vvfgeofleet-agentcore"
+
+[production.deploy.parameters]
+capabilities = "CAPABILITY_IAM"
+confirm_changeset = true
+resolve_s3 = true
+region = "ca-central-1"
+s3_prefix = "prod-vvfgeofleet-agentcore"
+parameter_overrides = [
+    "Environment=production",
+    "LogLevel=INFO",
+    "LegacyAPIEndpoint=https://api.vvfgeofleet.example.com",
+    "AllowedOrigins=https://vvfgeofleet.example.com"
+]
+on_failure = "ROLLBACK"

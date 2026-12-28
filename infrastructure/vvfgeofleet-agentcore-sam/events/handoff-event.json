@@ -1,0 +1,22 @@
+{
+  "Records": [
+    {
+      "messageId": "test-message-id-1",
+      "receiptHandle": "test-receipt-handle",
+      "body": "{\"handoff_id\":\"handoff-abc-123\",\"user_id\":\"test-user-id\",\"original_request\":\"Show me all purple flying elephants\",\"interpreted_query\":null,\"clarification_attempts\":[{\"agent_question\":\"Did you mean a vehicle code?\",\"user_response\":\"No\"},{\"agent_question\":\"Are you looking for a specific vehicle class?\",\"user_response\":\"Purple flying elephants\"}],\"escalation_reason\":\"unsupported_request\",\"escalation_time\":\"2024-12-26T10:30:00Z\",\"session_id\":\"session-abc-123\",\"request_id\":\"req-xyz-789\"}",
+      "attributes": {
+        "ApproximateReceiveCount": "1",
+        "SentTimestamp": "1735213800000",
+        "SenderId": "AIDAIT2UOQQY3AUEKVGXU",
+        "ApproximateFirstReceiveTimestamp": "1735213800000",
+        "MessageGroupId": "user-test-user-id",
+        "MessageDeduplicationId": "handoff-abc-123"
+      },
+      "messageAttributes": {},
+      "md5OfBody": "test-md5",
+      "eventSource": "aws:sqs",
+      "eventSourceARN": "arn:aws:sqs:ca-central-1:887826233682:dev-AgentHandoffQueue.fifo",
+      "awsRegion": "ca-central-1"
+    }
+  ]
+}

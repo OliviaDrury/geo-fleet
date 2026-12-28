@@ -1,0 +1,51 @@
+{
+  "name": "vvfgeofleet-agentcore-sam",
+  "version": "1.0.0",
+  "description": "VVFGeoFleet AgentCore Wrapper - AWS SAM Infrastructure",
+  "private": true,
+  "scripts": {
+    "build": "npm run build:authorizer && npm run build:action-group && npm run build:handoff-processor",
+    "build:authorizer": "cd functions/authorizer && npm run build",
+    "build:action-group": "cd functions/action-group && npm run build",
+    "build:handoff-processor": "cd functions/handoff-processor && npm run build",
+    "test": "npm run test:authorizer && npm run test:action-group && npm run test:handoff-processor",
+    "test:authorizer": "cd functions/authorizer && npm test",
+    "test:action-group": "cd functions/action-group && npm test",
+    "test:handoff-processor": "cd functions/handoff-processor && npm test",
+    "lint": "eslint functions/*/src/**/*.ts",
+    "clean": "rm -rf functions/*/dist functions/*/node_modules",
+    "install:all": "npm run install:authorizer && npm run install:action-group && npm run install:handoff-processor",
+    "install:authorizer": "cd functions/authorizer && npm install",
+    "install:action-group": "cd functions/action-group && npm install",
+    "install:handoff-processor": "cd functions/handoff-processor && npm install",
+    "sam:build": "sam build --config-env dev",
+    "sam:deploy:dev": "sam deploy --config-env dev --no-confirm-changeset",
+    "sam:deploy:staging": "sam deploy --config-env staging",
+    "sam:deploy:production": "sam deploy --config-env production",
+    "sam:local": "sam local start-api",
+    "sam:validate": "sam validate",
+    "sam:logs": "sam logs --stack-name dev-vvfgeofleet-agentcore --tail"
+  },
+  "devDependencies": {
+    "@types/node": "^20.10.0",
+    "@typescript-eslint/eslint-plugin": "^6.13.0",
+    "@typescript-eslint/parser": "^6.13.0",
+    "eslint": "^8.54.0",
+    "typescript": "^5.3.0"
+  },
+  "engines": {
+    "node": ">=20.0.0",
+    "npm": ">=10.0.0"
+  },
+  "keywords": [
+    "aws",
+    "sam",
+    "lambda",
+    "typescript",
+    "agentcore",
+    "bedrock",
+    "vvfgeofleet"
+  ],
+  "author": "olivia-dru@example.com",
+  "license": "PROPRIETARY"
+}

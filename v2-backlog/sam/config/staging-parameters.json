@@ -1,0 +1,12 @@
+{
+  "Parameters": {
+    "Environment": "staging",
+    "LogLevel": "INFO",
+    "LegacyAPIEndpoint": "https://staging-api.vvfgeofleet.example.com",
+    "AllowedOrigins": "https://staging.vvfgeofleet.example.com",
+    "NotificationEmail": "olivia-dru@example.com",
+    "SessionLogRetentionDays": "30",
+    "AuditLogRetentionDays": "365",
+    "CognitoUserPoolId": ""
+  }
+}

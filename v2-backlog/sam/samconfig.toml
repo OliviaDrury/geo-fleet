@@ -1,0 +1,92 @@
+# SAM CLI configuration file for VVFGeoFleet AgentCore Wrapper
+
+version = 0.1
+
+# Default deployment parameters
+[default.global.parameters]
+stack_name = "vvfgeofleet-agentcore"
+region = "ca-central-1"
+confirm_changeset = true
+capabilities = "CAPABILITY_IAM"
+resolve_s3 = true
+s3_prefix = "vvfgeofleet-agentcore"
+disable_rollback = false
+
+# Development environment
+[dev.deploy.parameters]
+stack_name = "dev-vvfgeofleet-agentcore"
+region = "ca-central-1"
+confirm_changeset = true
+capabilities = "CAPABILITY_IAM"
+parameter_overrides = [
+    "Environment=dev",
+    "LogLevel=DEBUG",
+    "LegacyAPIEndpoint=https://dev-api.vvfgeofleet.example.com",
+    "AllowedOrigins=http://localhost:3000,http://localhost:8080",
+    "NotificationEmail=olivia-dru@example.com",
+    "SessionLogRetentionDays=7",
+    "AuditLogRetentionDays=30"
+]
+tags = [
+    "Project=VVFGeoFleet-AgentCore",
+    "Environment=dev",
+    "CostCenter=Engineering",
+    "Owner=olivia-dru@example.com"
+]
+
+[dev.build.parameters]
+cached = true
+parallel = true
+
+# Staging environment
+[staging.deploy.parameters]
+stack_name = "staging-vvfgeofleet-agentcore"
+region = "ca-central-1"
+confirm_changeset = true
+capabilities = "CAPABILITY_IAM"
+parameter_overrides = [
+    "Environment=staging",
+    "LogLevel=INFO",
+    "LegacyAPIEndpoint=https://staging-api.vvfgeofleet.example.com",
+    "AllowedOrigins=https://staging.vvfgeofleet.example.com",
+    "NotificationEmail=olivia-dru@example.com",
+    "SessionLogRetentionDays=30",
+    "AuditLogRetentionDays=365"
+]
+tags = [
+    "Project=VVFGeoFleet-AgentCore",
+    "Environment=staging",
+    "CostCenter=Engineering",
+    "Owner=olivia-dru@example.com"
+]
+
+[staging.build.parameters]
+cached = true
+parallel = true
+
+# Production environment
+[production.deploy.parameters]
+stack_name = "prod-vvfgeofleet-agentcore"
+region = "ca-central-1"
+confirm_changeset = true
+capabilities = "CAPABILITY_IAM"
+parameter_overrides = [
+    "Environment=production",
+    "LogLevel=INFO",
+    "LegacyAPIEndpoint=https://api.vvfgeofleet.example.com",
+    "AllowedOrigins=https://vvfgeofleet.example.com",
+    "NotificationEmail=olivia-dru@example.com",
+    "SessionLogRetentionDays=90",
+    "AuditLogRetentionDays=2555"
+]
+tags = [
+    "Project=VVFGeoFleet-AgentCore",
+    "Environment=production",
+    "CostCenter=Operations",
+    "Owner=olivia-dru@example.com",
+    "Compliance=AuditRequired"
+]
+
+[production.build.parameters]
+cached = true
+parallel = true

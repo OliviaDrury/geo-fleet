@@ -1,0 +1,47 @@
+# AWS SAM Build Artifacts
+.aws-sam/
+samconfig.toml.local
+
+# TypeScript Build Output
+dist/
+*.js
+*.js.map
+*.d.ts
+*.d.ts.map
+
+# Dependencies
+node_modules/
+package-lock.json
+yarn.lock
+
+# Testing
+coverage/
+*.log
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Environment Variables
+.env
+.env.local
+.env.*.local
+
+# AWS Credentials (never commit)
+credentials
+config
+
+# CloudFormation
+packaged.yaml
+packaged.yml
+*.zip
+
+# Local Test Events
+events/*.local.json

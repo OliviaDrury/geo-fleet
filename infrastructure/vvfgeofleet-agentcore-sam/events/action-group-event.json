@@ -1,0 +1,19 @@
+{
+  "actionGroup": "VVFGeoFleet-ActionGroup",
+  "apiPath": "/get_vehicle_current_position",
+  "httpMethod": "GET",
+  "parameters": [
+    {
+      "name": "vehicle_code",
+      "type": "string",
+      "value": "APS.12345"
+    }
+  ],
+  "sessionAttributes": {
+    "user_id": "test-user-id",
+    "session_id": "session-abc-123"
+  },
+  "promptSessionAttributes": {
+    "request_id": "req-xyz-789"
+  }
+}

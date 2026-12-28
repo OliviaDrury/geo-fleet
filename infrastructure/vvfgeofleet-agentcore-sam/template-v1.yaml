@@ -1,0 +1,228 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: VVFGeoFleet AgentCore Wrapper - V1 Prototype (minimal)
+
+Globals:
+  Function:
+    Runtime: nodejs20.x
+    MemorySize: 256
+    Timeout: 30
+    Architectures:
+      - arm64
+
+Parameters:
+  Environment:
+    Type: String
+    Default: dev
+    Description: Environment name
+  
+  LegacyAPIEndpoint:
+    Type: String
+    Description: VVFGeoFleet Legacy API base URL
+  
+  CognitoUserPoolId:
+    Type: String
+    Description: Existing Cognito User Pool ID
+  
+  BedrockRegion:
+    Type: String
+    Default: us-west-2
+    Description: AWS region for Bedrock
+  
+  AgentId:
+    Type: String
+    Description: Bedrock Agent ID
+  
+  AgentAliasId:
+    Type: String
+    Description: Bedrock Agent Alias ID
+
+Resources:
+  # ========================================
+  # DynamoDB - Sessions Only
+  # ========================================
+  
+  SessionsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub ${Environment}-AgentSessions
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+        - AttributeName: SK
+          AttributeType: S
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+        - AttributeName: SK
+          KeyType: RANGE
+      TimeToLiveSpecification:
+        AttributeName: ttl
+        Enabled: true
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+
+  # ========================================
+  # Lambda Functions
+  # ========================================
+  
+  AuthorizerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub ${Environment}-AgentCore-Authorizer
+      CodeUri: ../agentcore-wrapper/functions/authorizer/
+      Handler: index.handler
+      Description: JWT authorizer
+      Environment:
+        Variables:
+          USER_POOL_ID: !Ref CognitoUserPoolId
+          AWS_REGION: !Ref AWS::Region
+      Policies:
+        - Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Action:
+                - cognito-idp:AdminListGroupsForUser
+              Resource: !Sub arn:aws:cognito-idp:${AWS::Region}:${AWS::AccountId}:userpool/${CognitoUserPoolId}
+  
+  ActionGroupFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub ${Environment}-AgentCore-ActionGroup
+      CodeUri: ../agentcore-wrapper/functions/action-group/
+      Handler: index.handler
+      Description: Calls legacy API
+      Environment:
+        Variables:
+          LEGACY_API_BASE_URL: !Ref LegacyAPIEndpoint
+      Policies:
+        - Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Action:
+                - logs:CreateLogGroup
+                - logs:CreateLogStream
+                - logs:PutLogEvents
+              Resource: '*'
+  
+  AgentCoreInvokerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub ${Environment}-AgentCore-Invoker
+      CodeUri: ../agentcore-wrapper/functions/agentcore-invoker/
+      Handler: index.handler
+      Description: Main entry point
+      Timeout: 60
+      Environment:
+        Variables:
+          AGENT_ID: !Ref AgentId
+          AGENT_ALIAS_ID: !Ref AgentAliasId
+          BEDROCK_REGION: !Ref BedrockRegion
+          SESSIONS_TABLE: !Ref SessionsTable
+          REGION: !Ref AWS::Region
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref SessionsTable
+        - Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Action:
+                - bedrock:InvokeAgent
+              Resource: !Sub arn:aws:bedrock:${BedrockRegion}:${AWS::AccountId}:agent-alias/${AgentId}/${AgentAliasId}
+      Events:
+        ChatRequest:
+          Type: Api
+          Properties:
+            RestApiId: !Ref AgentAPI
+            Path: /chat
+            Method: POST
+            Auth:
+              Authorizer: CognitoAuthorizer
+  
+  SessionManagerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub ${Environment}-AgentCore-SessionManager
+      CodeUri: ../agentcore-wrapper/functions/session-manager/
+      Handler: index.handler
+      Description: Session retrieval
+      Environment:
+        Variables:
+          SESSIONS_TABLE_NAME: !Ref SessionsTable
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref SessionsTable
+      Events:
+        GetSession:
+          Type: Api
+          Properties:
+            RestApiId: !Ref AgentAPI
+            Path: /session/{id}
+            Method: GET
+            Auth:
+              Authorizer: CognitoAuthorizer
+
+  # ========================================
+  # API Gateway
+  # ========================================
+  
+  AgentAPI:
+    Type: AWS::Serverless::Api
+    Properties:
+      Name: !Sub ${Environment}-VVFGeoFleet-AgentCore-API
+      StageName: !Ref Environment
+      Cors:
+        AllowOrigin: "'*'"
+        AllowHeaders: "'Content-Type,Authorization,X-Request-Id'"
+        AllowMethods: "'GET,POST,OPTIONS'"
+      Auth:
+        DefaultAuthorizer: CognitoAuthorizer
+        Authorizers:
+          CognitoAuthorizer:
+            UserPoolArn: !Sub arn:aws:cognito-idp:${AWS::Region}:${AWS::AccountId}:userpool/${CognitoUserPoolId}
+            Identity:
+              Header: Authorization
+      TracingEnabled: true
+
+  # ========================================
+  # CloudWatch Log Groups
+  # ========================================
+  
+  AuthorizerLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${Environment}-AgentCore-Authorizer
+      RetentionInDays: 7
+  
+  ActionGroupLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${Environment}-AgentCore-ActionGroup
+      RetentionInDays: 7
+  
+  InvokerLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${Environment}-AgentCore-Invoker
+      RetentionInDays: 7
+  
+  SessionManagerLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${Environment}-AgentCore-SessionManager
+      RetentionInDays: 7
+
+Outputs:
+  ApiUrl:
+    Description: API Gateway endpoint
+    Value: !Sub https://${AgentAPI}.execute-api.${AWS::Region}.amazonaws.com/${Environment}
+  
+  SessionsTableName:
+    Description: DynamoDB Sessions Table
+    Value: !Ref SessionsTable
+  
+  AuthorizerFunctionArn:
+    Description: Authorizer Lambda ARN
+    Value: !GetAtt AuthorizerFunction.Arn

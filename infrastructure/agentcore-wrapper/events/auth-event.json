@@ -1,0 +1,33 @@
+{
+  "resource": "/chat",
+  "path": "/chat",
+  "httpMethod": "POST",
+  "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+    "Content-Type": "application/json",
+    "Host": "api.example.com",
+    "User-Agent": "Mozilla/5.0",
+    "X-Forwarded-For": "203.0.113.5"
+  },
+  "queryStringParameters": null,
+  "pathParameters": null,
+  "stageVariables": null,
+  "requestContext": {
+    "requestId": "test-request-id-12345",
+    "accountId": "887826233682",
+    "stage": "dev",
+    "requestTime": "09/Dec/2024:12:34:56 +0000",
+    "requestTimeEpoch": 1702123456789,
+    "identity": {
+      "sourceIp": "203.0.113.5",
+      "userAgent": "Mozilla/5.0"
+    },
+    "protocol": "HTTP/1.1",
+    "httpMethod": "POST",
+    "path": "/dev/chat",
+    "resourcePath": "/chat"
+  },
+  "body": "{\"message\":\"Where is vehicle APS.12345?\",\"sessionId\":\"session-abc123\"}",
+  "isBase64Encoded": false
+}
